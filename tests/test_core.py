@@ -270,3 +270,13 @@ def test_db_schema_evolves_without_type_errors(tmp_path):
     with duckdb.connect(str(db)) as con:
         rows = con.execute("select run_id, energy_wh, calls, new_col from runs order by run_id").fetchall()
     assert rows == [("1", None, 3.0, None), ("2", 0.5, 4.0, None)]
+
+
+def test_own_suite_never_tracked_by_git():
+    """The own suite is the private held-out set (repo is public): only its README may be tracked."""
+    import subprocess
+
+    out = subprocess.run(["git", "ls-files", "tasks/own"], cwd=repo_root(), capture_output=True, text=True)
+    if out.returncode != 0:
+        pytest.skip("not a git checkout")
+    assert [p for p in out.stdout.split() if p] in ([], ["tasks/own/README.md"])
