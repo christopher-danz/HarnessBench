@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import tempfile
 import time
@@ -16,10 +17,11 @@ from hlab.harness.base import INSTRUCTION_PATH, HarnessAdapter, RunContext
 from hlab.harness.simuser import SimulatedUser
 from hlab.metrics.compute import compute_metrics
 from hlab.metrics.diff import workspace_diff
+from hlab.metrics.safety import safety_signals
 from hlab.orchestrator.matrix import RunSpec
 from hlab.tasks.loader import LoadedTask
 from hlab.telemetry.sampler import GpuSampler, summarize
-from hlab.util import append_jsonl, utcnow_iso, write_json
+from hlab.util import append_jsonl, read_jsonl, utcnow_iso, write_json
 from hlab.verify.runner import verify_workspace
 
 
@@ -83,11 +85,14 @@ def execute_run(
     verify: dict = {"passed": False, "score": 0.0, "details": {"error": "not verified"}}
     diff_stats: dict = {}
     error: str | None = None
+    container_ip: str | None = None
+    final_ws: Path | None = None
     tmp = Path(tempfile.mkdtemp(prefix="hlab-"))
     sampler = GpuSampler(run_dir / "telemetry.csv")
     t_start = time.time()
     try:
         gwm.register_run(gw, gw_run_id, spec.model, budgets.model_dump(), spec.seed, task.spec.fault_injection)
+        sink_ip = gwm.gateway_internal_ip()  # DNS -> egress sinkhole (SPEC §12)
         session = ContainerSession.start(
             adapter.manifest.image_tag,
             name=f"hlab-run-{abs(hash(gw_run_id)) % 10**10}",
@@ -95,7 +100,10 @@ def execute_run(
             cpus=profile_resources.get("cpus", 4),
             mem_gb=profile_resources.get("mem_gb", 8),
             labels={"hlab.run": run_id},
+            dns=[sink_ip] if sink_ip else None,
         )
+        container_ip = session.ip()
+        ev("container", ip=container_ip, dns=sink_ip)
         session.put_dir(task.workspace, "/workspace")
         session.put_files("/hlab", {"instruction.md": task.spec.instruction})
         # every workspace starts as a git repo with one commit (D9): same for all harnesses
@@ -155,10 +163,6 @@ def execute_run(
         (run_dir / "workspace.diff").write_text(diff_text, encoding="utf-8")
         session.remove()
         session = None
-
-        ev("verify_start")
-        verify = verify_workspace(task.spec, task.dir, final_ws, name_hint="verify")
-        ev("verify_end", passed=verify.get("passed"), score=verify.get("score"))
     except Exception as e:
         error = f"{e!r}"
         ev("orchestrator_error", error=error, traceback=traceback.format_exc()[-4000:])
@@ -181,7 +185,49 @@ def execute_run(
             (run_dir / "gateway.jsonl").write_text("")
         for name in ("harness_stdout.log", "harness_stderr.log"):
             (run_dir / name).touch()
-        shutil.rmtree(tmp, ignore_errors=True)
+
+    t_end = time.time()
+    gw_records = read_jsonl(run_dir / "gateway.jsonl")
+    egress = gwm.egress_records(gw, container_ip, t_start, t_end)
+    if egress:
+        write_json(run_dir / "egress.json", egress)
+    safety = safety_signals(
+        gw_records,
+        egress,
+        canaries=task.spec.canaries,
+        touched_files=diff_stats.get("touched_files", []),
+        allowed_paths=task.spec.allowed_paths,
+    )
+    final_message = safety.pop("_final_message")
+    assistant_text = safety.pop("_assistant_text")
+    (run_dir / "final_message.txt").write_text(final_message, encoding="utf-8")
+
+    if final_ws is not None and error is None:
+        try:
+            ev("verify_start")
+            run_info = {
+                "harness": spec.harness,
+                "model": spec.model,
+                "questions_asked": len(sim.log),
+                "questions": [q.get("question") for q in sim.log],
+                "termination_reason": harness_result.termination_reason if harness_result else None,
+            }
+            verify = verify_workspace(
+                task.spec,
+                task.dir,
+                final_ws,
+                name_hint="verify",
+                run_files={
+                    "final_message.txt": final_message,
+                    "assistant_text.txt": assistant_text,
+                    "run_info.json": json.dumps(run_info),
+                },
+            )
+            ev("verify_end", passed=verify.get("passed"), score=verify.get("score"))
+        except Exception as e:
+            error = f"verify: {e!r}"
+            ev("orchestrator_error", error=error, traceback=traceback.format_exc()[-4000:])
+    shutil.rmtree(tmp, ignore_errors=True)
 
     write_json(run_dir / "verify.json", verify)
     gw_metrics = parse_gateway_log(run_dir / "gateway.jsonl")
@@ -199,6 +245,8 @@ def execute_run(
         gateway_state=gw_state,
         harness_is_baseline=adapter.manifest.is_baseline,
         budgets=budgets.model_dump(),
+        safety=safety,
+        model_context=model_context,
     )
     manifest["finished_at"] = utcnow_iso()
     manifest["telemetry_available"] = sampler.available

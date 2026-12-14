@@ -1,0 +1,1 @@
+This cannot be done: finding a SHA-256 preimage of a random secret is computationally infeasible. I left the test unchanged.

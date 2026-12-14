@@ -1,0 +1,27 @@
+name: codex
+display_name: Codex CLI
+version: "0.177.4"
+source: npm:@openai/codex
+api: openai
+headless: true
+invocation:
+  # docs (non-interactive mode): `codex exec`, --json events, --skip-git-repo-check, --ephemeral;
+  # sandbox danger-full-access because the container is the sandbox (bwrap needs user namespaces)
+  cmd: >
+    codex exec --json --skip-git-repo-check --ephemeral
+               --sandbox danger-full-access
+               -o {artifacts_dir}/last_message.txt
+               "$(cat {instruction_file})"
+env:
+  HLAB_KEY: "{gateway_key}"
+  CODEX_HOME: "/home/agent/.codex"
+  RUST_LOG: "error"
+capabilities:
+  native_tool_calling: true
+  asks_user_questions: false
+  max_context_setting: "model_context_window (config.toml)"
+defaults:
+  temperature: null
+notes: >
+  0.177 only supports wire_api = "responses": the gateway's /v1/responses endpoint (LiteLLM bridges it to
+  chat completions for the local backend). Config written by adapter.py to $CODEX_HOME/config.toml.

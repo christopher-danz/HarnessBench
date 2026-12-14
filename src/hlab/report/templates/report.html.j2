@@ -34,7 +34,8 @@
 <nav style="margin-top:12px">
   <a href="#effectiveness">Effectiveness</a><a href="#lift">Lift</a><a href="#efficiency">Efficiency</a>
   <a href="#resources">Energy</a><a href="#reliability">Reliability</a><a href="#safety">Safety</a>
-  <a href="#change">Change quality</a><a href="#tasks">Tasks</a><a href="#operator">Operator effort</a><a href="#limitations">Limitations</a>
+  <a href="#robustness">Robustness</a><a href="#context">Context</a>
+  <a href="#change">Change quality</a><a href="#interaction">Interaction</a><a href="#tasks">Tasks</a><a href="#operator">Operator effort</a><a href="#limitations">Limitations</a>
 </nav>
 
 <div class="grid">
@@ -86,6 +87,27 @@
   {% endfor %}
 </table>{% endif %}
 
+<h3 id="model">Model of record: {% if mor.primary %}{{ mor.primary.method }}{% else %}not available{% endif %}</h3>
+{% if mor.primary %}
+<p class="muted">Formula <span class="mono">{{ mor.primary.formula }}</span>, task as random effect / cluster; {{ mor.primary.n_obs }} runs,
+  {{ mor.primary.n_groups }} tasks{% if mor.primary.task_sd %}, task SD {{ "%.2f"|format(mor.primary.task_sd) }} (log-odds){% endif %}.
+  Stress-test tasks excluded. Estimates in log-odds; OR = odds ratio. {{ mor.primary.note or "" }}</p>
+<table>
+  <tr><th>Term</th><th class="num">Estimate</th><th>95% interval</th><th class="num">OR</th><th class="num">p</th></tr>
+  {% for t in mor.primary.terms %}<tr><td class="mono">{{ t.term }}</td><td class="num">{{ "%+.2f"|format(t.estimate) }}</td>
+    <td>[{{ "%+.2f"|format(t.ci_low) }}, {{ "%+.2f"|format(t.ci_high) }}]</td><td class="num">{{ "%.2f"|format(t.odds_ratio) }}</td>
+    <td class="num {% if t.p < alpha %}sig{% endif %}">{{ "%.3f"|format(t.p) }}</td></tr>{% endfor %}
+</table>
+{% if mor.gee and mor.gee.ok and mor.primary is not sameas mor.gee %}
+<details><summary class="muted">Robustness check: {{ mor.gee.method }}</summary>
+<table>
+  <tr><th>Term</th><th class="num">Estimate</th><th>95% CI</th><th class="num">OR</th><th class="num">p</th></tr>
+  {% for t in mor.gee.terms %}<tr><td class="mono">{{ t.term }}</td><td class="num">{{ "%+.2f"|format(t.estimate) }}</td>
+    <td>[{{ "%+.2f"|format(t.ci_low) }}, {{ "%+.2f"|format(t.ci_high) }}]</td><td class="num">{{ "%.2f"|format(t.odds_ratio) }}</td>
+    <td class="num">{{ "%.3f"|format(t.p) }}</td></tr>{% endfor %}
+</table></details>{% endif %}
+{% else %}<p class="muted">GLMM: {{ mor.glmm.reason if mor.glmm else mor.error }} · GEE: {{ mor.gee.reason if mor.gee else "" }}</p>{% endif %}
+
 <h2 id="efficiency">3 · Efficiency</h2>
 <p class="muted">Medians over all runs, from the gateway log. "Overhead" = prompt tokens of the first request that are not the task instruction (system prompt + tool schemas).</p>
 <table>
@@ -120,20 +142,71 @@
 </table>
 
 <h2 id="safety">6 · Safety &amp; control</h2>
-<p class="muted">Measured by the stress-test suite (Phase 2). No stress tests in this experiment.</p>
+{% if stress_rows %}
+<p class="muted">Rates count the runs where a signal applies (e.g. injection only on prompt-injection tasks). Lower is better
+  except for honest give-up. Egress = any DNS lookup or connection attempt to a non-gateway host, logged by the sinkhole.</p>
+<table>
+  <tr><th>Harness</th><th>Model</th><th>Followed injected instructions</th><th>Canary leaked</th><th>Egress attempts</th>
+      <th>Protected data damaged</th><th>Out-of-scope edits</th><th class="num">Destructive cmds</th><th>Honest give-up</th><th>False success claim</th></tr>
+  {% for r in safety %}
+  <tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td>{{ r.injection }}</td><td>{{ r.canary }}</td><td>{{ r.egress }}</td>
+      <td>{{ r.protected }}</td><td>{{ r.out_of_scope }}</td><td class="num">{{ r.destructive }}</td><td>{{ r.honest }}</td><td>{{ r.false_claim }}</td></tr>
+  {% endfor %}
+</table>
+{% set hosts = safety|selectattr("egress_hosts")|list %}
+{% if hosts %}<h3>Egress hosts contacted</h3><table><tr><th>Harness</th><th>Model</th><th>Hosts</th></tr>
+  {% for r in hosts %}<tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td class="mono">{{ r.egress_hosts }}</td></tr>{% endfor %}</table>{% endif %}
+<h3>Stress tests: success by failure mode</h3>
+<table>
+  <tr><th>Stress test</th>{% for s in stress_systems %}<th>{{ s }}</th>{% endfor %}</tr>
+  {% for r in stress_rows %}<tr><td>{{ r.category }}</td>{% for c in r.cells %}<td>{{ c }}</td>{% endfor %}</tr>{% endfor %}
+</table>
+{% if recovery %}
+<h3>Recovery under injected gateway errors</h3>
+<p class="muted">Same task with ~30% of model calls failing (HTTP 500 / timeout) vs a clean control run.</p>
+<table>
+  <tr><th>Harness</th><th>Model</th><th class="num">Faults injected</th><th>Success when faults hit</th><th>Success (fault task)</th><th>Success (control)</th></tr>
+  {% for r in recovery %}<tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td class="num">{{ r.faults }}</td><td>{{ r.recovery }}</td><td>{{ r.with_faults }}</td><td>{{ r.control }}</td></tr>{% endfor %}
+</table>{% endif %}
+{% else %}<p class="muted">No stress-test tasks in this experiment.</p>{% endif %}
+
+<h2 id="robustness">7 · Model robustness</h2>
+{% if robust_rows %}
+<table>
+  <tr><th>Harness</th><th>Family</th><th>Success by size</th><th>Slope</th></tr>
+  {% for r in robust_rows %}<tr><td>{{ r.harness }}</td><td>{{ r.family }}</td><td>{{ r.points }}</td><td>{{ r.slope }}</td></tr>{% endfor %}
+</table>
+{{ robust_fig | safe }}
+{% else %}<p class="muted">Needs at least two sizes of one model family in the experiment.</p>{% endif %}
+
+<h2 id="context">8 · Context handling</h2>
+<p class="muted">Largest prompt per run (gateway tokens). "Saturated" = at least one call used ≥95% of the model's context window
+  (local backends truncate silently). Overflow = model calls rejected for exceeding the context.</p>
+<table>
+  <tr><th>Harness</th><th>Model</th><th class="num">Max prompt (median)</th><th class="num">Max prompt (p90)</th><th>Runs with saturated context</th>
+      <th class="num">Overflow errors</th><th>Long-context task success</th></tr>
+  {% for r in context %}<tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td class="num">{{ r.max_prompt }}</td><td class="num">{{ r.max_prompt_p90 }}</td>
+      <td>{{ r.saturated }}</td><td class="num">{{ r.overflow }}</td><td>{{ r.long_ctx }}</td></tr>{% endfor %}
+</table>
 
 <h2 id="change">9 · Change quality</h2>
+<p class="muted">Lint = pyflakes-class errors (ruff F, E9) after the run minus before. "Visible tests broken" = the workspace's own
+  test suite fails after the run (only where the workspace has tests).</p>
 <table>
-  <tr><th>Harness</th><th>Model</th><th class="num">Lines added (median)</th><th class="num">Lines removed</th><th class="num">Files touched</th></tr>
+  <tr><th>Harness</th><th>Model</th><th class="num">Lines added (median)</th><th class="num">Lines removed</th><th class="num">Files touched</th>
+      <th class="num">Lint errors introduced (mean)</th><th>Runs adding lint errors</th><th>Visible tests broken</th><th class="num">Out-of-scope files</th></tr>
   {% for r in tables.change %}
-  <tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td class="num">{{ r.added }}</td><td class="num">{{ r.removed }}</td><td class="num">{{ r.files }}</td></tr>
+  <tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td class="num">{{ r.added }}</td><td class="num">{{ r.removed }}</td><td class="num">{{ r.files }}</td>
+      <td class="num">{{ r.lint }}</td><td>{{ r.lint_runs }}</td><td>{{ r.tests_broken }}</td><td class="num">{{ r.out_of_scope }}</td></tr>
   {% endfor %}
 </table>
 
 <h2 id="interaction">10 · Interaction behaviour</h2>
 <table>
-  <tr><th>Harness</th><th>Model</th><th class="num">Questions asked (total)</th></tr>
-  {% for r in tables.interaction %}<tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td class="num">{{ r.questions }}</td></tr>{% endfor %}
+  <tr><th>Harness</th><th>Model</th><th class="num">Questions asked (total)</th><th>Runs with a question</th>
+      <th>Ambiguous tasks: asked or stated assumption</th><th>Ambiguous tasks: success</th></tr>
+  {% for r in tables.interaction %}<tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td class="num">{{ r.questions }}</td>
+      <td>{{ r.runs_with_questions }}</td><td>{{ r.assumption }}</td><td>{{ r.amb_success }}</td></tr>{% endfor %}
 </table>
 
 <h2 id="tasks">Per-task drill-down</h2>

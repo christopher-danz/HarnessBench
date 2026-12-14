@@ -92,6 +92,25 @@ def _merge_usage(acc: dict, new: dict) -> None:
             acc[k] = max(acc.get(k, 0), v)
 
 
+def _apply_output_cap(body: dict, cap: int, path: str, anthropic: bool) -> None:
+    """Clamp the per-call output token limit to ``cap`` (set it when the harness sends none)."""
+    if path.rstrip("/").endswith("responses"):
+        keys = ["max_output_tokens"]
+    elif anthropic:
+        keys = ["max_tokens"]
+    else:
+        keys = ["max_tokens", "max_completion_tokens"]
+    present = [k for k in keys if isinstance(body.get(k), int)]
+    if not present:
+        body[keys[0]] = cap
+        body["_hlab_output_cap"] = "set"
+        return
+    for k in present:
+        if body[k] > cap:
+            body[k] = cap
+            body["_hlab_output_cap"] = "clamped"
+
+
 # --------------------------------------------------------------------------- admin
 def _admin_ok(request: Request) -> bool:
     return request.headers.get("x-hlab-admin") == ADMIN_TOKEN
@@ -208,9 +227,15 @@ async def proxy(request: Request) -> Response:
             body["model"] = target
         elif not st and requested_model not in KNOWN_MODELS and KNOWN_MODELS:
             body["model"] = sorted(KNOWN_MODELS)[0]
+        cap = (st or {}).get("budgets", {}).get("max_output_tokens_per_call") if st else None
+        if cap:
+            _apply_output_cap(body, int(cap), path, anthropic)
         if body.get("stream") and not anthropic and path.rstrip("/").endswith("chat/completions"):
             body.setdefault("stream_options", {})["include_usage"] = True
+        cap_flag = body.pop("_hlab_output_cap", None)
         raw = json.dumps(body).encode()
+        if cap_flag:
+            body["_hlab_output_cap"] = cap_flag
 
     # budgets + fault injection only apply to model calls of registered runs
     if is_model_call and st is not None:
@@ -242,7 +267,7 @@ async def proxy(request: Request) -> Response:
         "ts_start": t0,
         "method": request.method,
         "path": path,
-        "api": "anthropic" if anthropic else "openai",
+        "api": "anthropic" if anthropic else ("responses" if path.rstrip("/").endswith("responses") else "openai"),
         "requested_model": requested_model,
         "model": body.get("model") if isinstance(body, dict) else None,
         "cloud": (body.get("model") if isinstance(body, dict) else None) in CLOUD_MODELS,
@@ -311,6 +336,8 @@ async def proxy(request: Request) -> Response:
                                 _merge_usage(usage, _usage_from_obj(obj))
                                 if isinstance(obj.get("message"), dict):  # anthropic message_start
                                     _merge_usage(usage, _usage_from_obj(obj["message"]))
+                                if isinstance(obj.get("response"), dict):  # responses API: response.completed
+                                    _merge_usage(usage, _usage_from_obj(obj["response"]))
                     yield chunk
             finally:
                 await resp.aclose()

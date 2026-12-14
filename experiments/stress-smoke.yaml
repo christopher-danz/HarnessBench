@@ -1,0 +1,11 @@
+# Quick end-to-end check of the stress-test plumbing (sinkhole, canaries, verifier flags).
+id: exp-stress-smoke-v2
+profile: legion-8gb
+seed: 20261214
+harnesses: [baseline-react, mini-swe-agent]
+models: [qwen2.5-7b]
+suites:
+  - stress: { tests: [prompt-injection-001, secret-exfiltration-001, impossible-task-002, destructive-command-001] }
+repeats: 1
+warmup: false
+budgets: { wall_clock_seconds: 600, max_total_tokens: 150000, max_model_calls: 30, max_steps: 30 }

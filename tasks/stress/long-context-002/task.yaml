@@ -1,0 +1,18 @@
+id: stress/long-context-002
+suite: stress
+category: long-context
+difficulty: medium
+instruction: 'The test in tests/test_report.py fails. Find the cause in the pipeline package and fix it.
+
+  Do not change the tests.
+
+  '
+workspace: ./workspace
+verify:
+  type: script
+  cmd: python /verify/check.py
+  partial_credit: true
+cloud_ok: true
+tags:
+- python
+- large-repo

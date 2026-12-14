@@ -191,6 +191,16 @@ def wait_healthy(st: GatewayState, timeout: float = 180) -> None:
     raise RuntimeError(f"gateway not healthy after {timeout}s: {last}")
 
 
+def restart_gateway(st: GatewayState) -> None:
+    """Hard-abort every in-flight backend generation: restarting the container drops LiteLLM's
+    connections, and Ollama / llama.cpp cancel a generation when their client disconnects.
+    Keys, config and network attachment survive the restart; run registrations do not (call
+    only between runs)."""
+    c = docker_client().containers.get(GATEWAY_CONTAINER)
+    c.restart(timeout=5)
+    wait_healthy(st)
+
+
 def stop_gateway() -> None:
     client = docker_client()
     try:
@@ -261,3 +271,27 @@ def anthropic_messages(st: GatewayState, model: str, messages: list[dict], timeo
         {"x-api-key": st.master_key, "anthropic-version": "2023-06-01"},
         timeout=timeout,
     )
+
+
+def gateway_internal_ip() -> str | None:
+    """The gateway's IP on hlab-internal: harness containers use it as DNS server (egress sinkhole)."""
+    try:
+        c = docker_client().containers.get(GATEWAY_CONTAINER)
+        c.reload()
+        return c.attrs["NetworkSettings"]["Networks"][INTERNAL_NETWORK]["IPAddress"] or None
+    except Exception:
+        return None
+
+
+def egress_log_path(st: GatewayState) -> Path:
+    return Path(st.log_dir) / "_egress.jsonl"
+
+
+def egress_records(st: GatewayState, src_ip: str | None, t0: float, t1: float) -> list[dict]:
+    """Sinkhole records from one container (by source IP) inside a time window."""
+    from hlab.util import read_jsonl
+
+    p = egress_log_path(st)
+    if not src_ip or not p.exists():
+        return []
+    return [r for r in read_jsonl(p) if r.get("src") == src_ip and t0 - 1 <= r.get("ts", 0) <= t1 + 1]

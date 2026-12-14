@@ -179,8 +179,10 @@ def run_experiment(
             log(f"[{model}] run {done + 1}: {r.harness} / {r.task_id} / r{r.repeat}")
             m = execute_run(r, task_by_id[r.task_id], p.adapters[r.harness], run_dir=p.exp_dir / r.run_id, **common)
             db.append_run(db_path, m)
-            if m["termination_reason"] in ("timeout", "budget_tokens", "budget_steps"):
-                backends.reset(spec)  # make sure no orphaned generation keeps the GPU busy
+            if m["termination_reason"] in ("timeout", "budget_tokens", "budget_steps", "crash"):
+                # make sure no orphaned generation keeps the GPU busy for the next run
+                gwm.restart_gateway(gw)
+                backends.reset(spec)
             done += 1
             log(
                 f"    -> {m['termination_reason']}  success={m['success']}  score={m['score']:.2f}  "

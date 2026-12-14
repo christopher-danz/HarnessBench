@@ -97,3 +97,21 @@ def test_fault_injection_deterministic(front):
     assert _call(c).status_code == 500
     events = [json.loads(x)["event"] for x in (logdir / "r1.jsonl").read_text().splitlines()]
     assert "fault_injected" in events
+
+
+def test_output_cap_set_and_clamped(front):
+    _mod, c, seen, logdir = front
+    _register(c, budgets={"max_model_calls": 10, "max_output_tokens_per_call": 512})
+    h = {"authorization": "Bearer hlabrun-r1"}
+    c.post("/v1/chat/completions", json={"model": "m1", "messages": []}, headers=h)
+    assert seen[-1]["body"]["max_tokens"] == 512 and "_hlab_output_cap" not in seen[-1]["body"]
+    c.post("/v1/chat/completions", json={"model": "m1", "messages": [], "max_tokens": 100000}, headers=h)
+    assert seen[-1]["body"]["max_tokens"] == 512
+    c.post("/v1/chat/completions", json={"model": "m1", "messages": [], "max_completion_tokens": 64}, headers=h)
+    assert seen[-1]["body"]["max_completion_tokens"] == 64 and "max_tokens" not in seen[-1]["body"]
+    c.post(
+        "/v1/messages", json={"model": "m1", "messages": [], "max_tokens": 32000}, headers={"x-api-key": "hlabrun-r1"}
+    )
+    assert seen[-1]["body"]["max_tokens"] == 512
+    recs = [json.loads(x) for x in (logdir / "r1.jsonl").read_text().splitlines()]
+    assert [r["request"].get("_hlab_output_cap") for r in recs] == ["set", "clamped", None, "clamped"]
