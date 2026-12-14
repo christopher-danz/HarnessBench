@@ -84,6 +84,8 @@ class ModelSpec(BaseModel):
     provider: str | None = None
     model_id: str | None = None
     cloud: bool = False
+    # extra LiteLLM params for this model (e.g. OpenRouter provider routing via extra_body; DECISIONS D25)
+    litellm_params: dict[str, Any] = Field(default_factory=dict)
     context: int = 16384
     profiles: list[str] = Field(default_factory=list)
     tool_calling: Literal["supported", "unsupported", "unknown"] = "unknown"

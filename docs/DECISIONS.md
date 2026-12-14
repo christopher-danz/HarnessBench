@@ -167,3 +167,13 @@ harness code would break "harness as shipped". Each manifest therefore declares 
 from "agent egress" (any other host). Raw `egress_*` columns are unchanged. Consequence: an agent contacting a
 background host (e.g. `pip install` under OpenHands) is not counted as agent egress. This is stated in the
 report's limitations. The sinkhole forwards nothing, so none of this traffic leaves the machine.
+
+## D25: OpenRouter as a cloud provider, with a pinned upstream
+Cloud models may use `provider: openrouter` (LiteLLM's openrouter provider, key `OPENROUTER_API_KEY` in
+`.env`, injected only into the gateway). OpenRouter can serve one model slug from different upstream
+providers, at different quantizations, and falls back silently. That would change the model under test
+mid-experiment. The gateway therefore refuses an OpenRouter model unless its registry entry pins the upstream
+(`litellm_params.extra_body.provider.order` or `.only`) and sets `allow_fallbacks: false`. Suggested:
+`data_collection: deny`, because the private own suite would otherwise go to providers that may retain
+prompts. The upstream that served each call is visible in the logged response (`gateway.jsonl`).
+`litellm_params` is a generic per-model passthrough. It cannot override `model`, `api_key` or `api_base`.
