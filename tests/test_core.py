@@ -280,3 +280,26 @@ def test_own_suite_never_tracked_by_git():
     if out.returncode != 0:
         pytest.skip("not a git checkout")
     assert [p for p in out.stdout.split() if p] in ([], ["tasks/own/README.md"])
+
+
+def test_litellm_config_openrouter_requires_pinned_upstream():
+    import pytest
+
+    from hlab.config.schemas import ModelSpec
+    from hlab.gateway.manager import litellm_entry
+
+    pinned = {"extra_body": {"provider": {"order": ["anthropic"], "allow_fallbacks": False}}}
+    spec = ModelSpec(alias="s", backend="cloud", provider="openrouter", model_id="anthropic/x", litellm_params=pinned)
+    p = litellm_entry(spec, {})["litellm_params"]
+    assert p["model"] == "openrouter/anthropic/x"
+    assert p["api_key"] == "os.environ/OPENROUTER_API_KEY"
+    assert p["extra_body"]["provider"]["allow_fallbacks"] is False
+    with pytest.raises(ValueError, match="pinned upstream"):
+        litellm_entry(ModelSpec(alias="s", backend="cloud", provider="openrouter", model_id="a/x"), {})
+    fallback = {"extra_body": {"provider": {"order": ["anthropic"]}}}
+    with pytest.raises(ValueError, match="allow_fallbacks"):
+        litellm_entry(
+            ModelSpec(alias="s", backend="cloud", provider="openrouter", model_id="a/x", litellm_params=fallback), {}
+        )
+    with pytest.raises(ValueError, match="may not set"):
+        litellm_entry(ModelSpec(alias="s", backend="cloud", model_id="x", litellm_params={"api_key": "k"}), {})

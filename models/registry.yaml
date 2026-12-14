@@ -42,3 +42,18 @@ models:
     cloud: true                         # blocked unless --allow-cloud and cloud: true in the experiment
     context: 200000
     profiles: [legion-8gb, workstation-48gb]
+  # OpenRouter example (uncomment and adapt). The upstream provider must be pinned and fallbacks off,
+  # otherwise the gateway refuses to start (DECISIONS D25). Needs OPENROUTER_API_KEY in .env.
+  # sonnet-or:
+  #   backend: cloud
+  #   provider: openrouter
+  #   model_id: anthropic/claude-sonnet-5-5      # OpenRouter model slug
+  #   cloud: true
+  #   context: 200000
+  #   profiles: [legion-8gb, workstation-48gb]
+  #   litellm_params:
+  #     extra_body:
+  #       provider:
+  #         order: [anthropic]                    # the one upstream to use
+  #         allow_fallbacks: false
+  #         data_collection: deny                 # only providers that do not train on / retain prompts

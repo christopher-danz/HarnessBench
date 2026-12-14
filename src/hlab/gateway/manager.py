@@ -60,6 +60,19 @@ class GatewayState:
         return cls(**json.loads(p.read_text()))
 
 
+def check_openrouter_pinned(spec: ModelSpec) -> None:
+    """OpenRouter may route one model slug to different upstream providers (and quantizations) per call and
+    falls back silently. For a reproducible experiment the upstream must be pinned (DECISIONS D25)."""
+    routing = (spec.litellm_params.get("extra_body") or {}).get("provider") or {}
+    if not routing.get("order") and not routing.get("only"):
+        raise ValueError(
+            f"model {spec.alias}: OpenRouter needs a pinned upstream, e.g. litellm_params: "
+            "{extra_body: {provider: {order: [<provider>], allow_fallbacks: false}}}"
+        )
+    if routing.get("allow_fallbacks", True):
+        raise ValueError(f"model {spec.alias}: set extra_body.provider.allow_fallbacks: false for OpenRouter")
+
+
 def litellm_entry(spec: ModelSpec, backend_urls: dict[str, str]) -> dict:
     urls = {**DEFAULT_BACKEND_URLS, **backend_urls}
     if spec.backend == "ollama":
@@ -76,11 +89,17 @@ def litellm_entry(spec: ModelSpec, backend_urls: dict[str, str]) -> dict:
         }
     elif spec.backend == "cloud":
         provider = spec.provider or "anthropic"
+        if provider == "openrouter":
+            check_openrouter_pinned(spec)
         params = {"model": f"{provider}/{spec.model_id}", "api_key": f"os.environ/{provider.upper()}_API_KEY"}
     elif spec.backend == "fake":
         params = {"model": "openai/fake", "mock_response": "Done.", "api_key": "x"}
     else:  # pragma: no cover
         raise ValueError(spec.backend)
+    reserved = {"model", "api_key", "api_base"} & set(spec.litellm_params)
+    if reserved:
+        raise ValueError(f"model {spec.alias}: litellm_params may not set {sorted(reserved)}")
+    params.update(spec.litellm_params)
     return {"model_name": spec.alias, "litellm_params": params, "model_info": {"hlab_backend": spec.backend}}
 
 
