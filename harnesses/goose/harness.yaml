@@ -23,6 +23,8 @@ env:
   GOOSE_DISABLE_SESSION_NAMING: "true"
   OTEL_SDK_DISABLED: "true"
   GOOSE_PATH_ROOT: "/home/agent/.goose-hlab"
+# measured in smoke runs (sinkhole): model catalog fetch; no switch
+background_egress: [models.dev]
 capabilities:
   native_tool_calling: true
   asks_user_questions: false

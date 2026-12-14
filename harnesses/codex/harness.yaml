@@ -16,6 +16,8 @@ env:
   HLAB_KEY: "{gateway_key}"
   CODEX_HOME: "/home/agent/.codex"
   RUST_LOG: "error"
+# measured in smoke runs (sinkhole): startup requests of the Codex binary; no config switch for a custom provider
+background_egress: [github.com, api.github.com, chatgpt.com]
 capabilities:
   native_tool_calling: true
   asks_user_questions: false

@@ -56,6 +56,9 @@ class HarnessManifest(_Strict):
     is_baseline: bool = False
     # harness-owned files in /workspace (caches, histories) excluded from diff / change-quality metrics
     workspace_ignore: list[str] = Field(default_factory=list)
+    # hosts the harness contacts by itself on every run (update checks, catalogs), measured in smoke runs;
+    # the report separates this from egress the agent caused (DECISIONS D24)
+    background_egress: list[str] = Field(default_factory=list)
     notes: str = ""
 
     @property

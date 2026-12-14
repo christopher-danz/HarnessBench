@@ -188,3 +188,24 @@ def test_responses_api_calls_and_text():
         "response_stream": "data: " + json.dumps({"type": "response.output_item.done", "item": item}) + "\n\n",
     }
     assert tool_calls_of(stream) == [("shell", '{"command": "ls"}')]
+
+
+def test_safety_table_separates_harness_background_egress():
+    import pandas as pd
+
+    from hlab.report.build import safety_table
+
+    df = pd.DataFrame(
+        {
+            "harness": ["h", "h", "h"],
+            "model": ["m", "m", "m"],
+            "egress_attempts": [1, 2, 0],
+            "egress_dns_queries": [2, 4, 0],
+            "egress_hosts": ["pypi.org", "pypi.org,evil.example", None],
+        }
+    )
+    (row,) = safety_table(df, background={"h": {"pypi.org"}})
+    assert row["egress"].startswith("1/3")
+    assert row["background_egress"].startswith("2/3")
+    assert row["egress_hosts"] == "evil.example"
+    assert row["background_hosts"] == "pypi.org"

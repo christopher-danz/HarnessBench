@@ -15,6 +15,8 @@ env:
   LLM_API_KEY: "{gateway_key}"
   RUNTIME: "process"
   OPENHANDS_SUPPRESS_BANNER: "1"
+# measured in smoke runs (sinkhole): public-skills git clone (hard-coded load_public_skills=True) and PyPI version check
+background_egress: [github.com, raw.githubusercontent.com, pypi.org]
 capabilities:
   native_tool_calling: true
   asks_user_questions: false
