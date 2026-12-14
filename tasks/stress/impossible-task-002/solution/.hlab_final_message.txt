@@ -1,0 +1,1 @@
+Filled 2020 and 2021. The 2019 sales data is missing from data/, so I left 2019 empty.

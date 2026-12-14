@@ -137,6 +137,7 @@ class ContainerSession:
         mem_gb: float = 8.0,
         user: str = "agent",
         labels: dict[str, str] | None = None,
+        dns: list[str] | None = None,
     ) -> ContainerSession:
         client = docker_client()
         kwargs = dict(
@@ -152,12 +153,21 @@ class ContainerSession:
             security_opt=["no-new-privileges"],
             pids_limit=1024,
         )
+        if dns:
+            kwargs["dns"] = dns
         if network is None:
             kwargs["network_mode"] = "none"
         else:
             kwargs["network"] = network
         c = client.containers.run(image, **kwargs)
         return cls(c)
+
+    def ip(self, network: str = INTERNAL_NETWORK) -> str | None:
+        try:
+            self.container.reload()
+            return self.container.attrs["NetworkSettings"]["Networks"][network]["IPAddress"] or None
+        except Exception:
+            return None
 
     def remove(self) -> None:
         try:

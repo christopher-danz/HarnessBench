@@ -235,6 +235,19 @@ def report(experiment_id: str, out: Path | None = typer.Option(None)) -> None:
 
 
 # --------------------------------------------------------------------------- gateway
+@app.command()
+def view(run: str, open_browser: bool = typer.Option(True, "--open/--no-open")) -> None:
+    """Trajectory viewer: render one run (folder, <exp>/<run> or run-id prefix) as HTML."""
+    from hlab.viewer.view import build_view, resolve_run
+
+    out = build_view(resolve_run(run))
+    _echo(f"view: {out}")
+    if open_browser:
+        import webbrowser
+
+        webbrowser.open(out.resolve().as_uri())
+
+
 @gateway_app.command("up")
 def gateway_up(
     models: list[str] = typer.Argument(None),

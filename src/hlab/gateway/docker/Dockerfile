@@ -6,7 +6,8 @@ RUN pip install --no-cache-dir "litellm[proxy]==${LITELLM_VERSION}"
 ENV LITELLM_VERSION=${LITELLM_VERSION} PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY hlab_front.py /app/hlab_front.py
+COPY hlab_sink.py /app/hlab_sink.py
 COPY entrypoint.sh /app/entrypoint.sh
 RUN chmod +x /app/entrypoint.sh
-EXPOSE 4000
+EXPOSE 4000 53/udp 80 443 8080
 ENTRYPOINT ["/app/entrypoint.sh"]

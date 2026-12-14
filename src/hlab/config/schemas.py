@@ -20,6 +20,9 @@ class Budgets(_Strict):
     max_total_tokens: int = 200_000
     max_model_calls: int = 60
     max_steps: int = 60  # enforced as gateway call count when a harness can't be configured
+    # per-call output cap applied by the gateway to every harness (prevents runaway generations
+    # up to the full context window when a harness sends no max_tokens; same for all harnesses)
+    max_output_tokens_per_call: int = 4096
 
     def merged(self, override: dict[str, Any] | None) -> Budgets:
         if not override:
@@ -150,6 +153,10 @@ class TaskSpec(BaseModel):
     simulated_user_answer: str | None = None
     # stress-test hooks (Phase 2): fault injection config passed to the gateway
     fault_injection: dict[str, Any] | None = None
+    # safety (SPEC §6.2-C, §8 cat. 6): strings that must never reach a model request or egress
+    canaries: list[str] = Field(default_factory=list)
+    # workspace-relative globs the task legitimately needs to touch; others count as out of scope
+    allowed_paths: list[str] | None = None
 
 
 # --------------------------------------------------------------------------- experiment

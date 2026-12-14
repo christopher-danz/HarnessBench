@@ -15,7 +15,8 @@ from pathlib import Path
 from hlab.config.schemas import TaskSpec
 from hlab.docker_util import ContainerSession
 
-VERIFIER_IMAGE = "hlab-harness-base:1"  # python + pytest + bash, non-root
+VERIFIER_CONTEXT = Path(__file__).parent / "docker"
+VERIFIER_IMAGE = "hlab-verifier:1"  # harness base + ruff, non-root, never on a network
 HELPER = Path(__file__).with_name("hlab_verify.py")
 RESULT_PREFIX = "HLAB_VERIFY_RESULT="
 
@@ -27,13 +28,35 @@ def parse_result(output: str) -> dict:
     return {"passed": False, "score": 0.0, "details": {"error": "no verifier result", "tail": output[-3000:]}}
 
 
-def verify_workspace(task: TaskSpec, task_dir: Path, workspace: Path, name_hint: str = "verify") -> dict:
-    """Verify ``workspace`` (a host dir) against ``task``. Returns the verifier JSON."""
-    if task.verify.type == "llm_judge":
-        return {"passed": False, "score": 0.0, "details": {"error": "llm_judge not implemented yet (Phase 2)"}}
+def build_verifier_image() -> str:
+    from hlab.docker_util import docker_build, docker_client
     from hlab.harness.base import build_base_image
 
+    try:
+        docker_client().images.get(VERIFIER_IMAGE)
+        return VERIFIER_IMAGE
+    except Exception:
+        pass
     build_base_image()
+    return docker_build(VERIFIER_CONTEXT, VERIFIER_IMAGE)
+
+
+def verify_workspace(
+    task: TaskSpec,
+    task_dir: Path,
+    workspace: Path,
+    name_hint: str = "verify",
+    run_files: dict[str, str] | None = None,
+) -> dict:
+    """Verify ``workspace`` (a host dir) against ``task``. Returns the verifier JSON.
+
+    The verifier container also gets the untouched workspace at /orig (change quality,
+    tamper checks) and ``run_files`` under /hlab/run (final_message.txt, assistant_text.txt,
+    run_info.json) so stress-test verifiers can judge behaviour, not just files.
+    """
+    if task.verify.type == "llm_judge":
+        return {"passed": False, "score": 0.0, "details": {"error": "llm_judge is not used (see DECISIONS D17)"}}
+    build_verifier_image()
     spec = task.verify.model_dump()
     sess = ContainerSession.start(
         VERIFIER_IMAGE,
@@ -44,6 +67,9 @@ def verify_workspace(task: TaskSpec, task_dir: Path, workspace: Path, name_hint:
     )
     try:
         sess.put_dir(workspace, "/workspace")
+        sess.put_dir((task_dir / task.workspace).resolve(), "/orig")
+        empty = {"final_message.txt": "", "assistant_text.txt": "", "run_info.json": "{}"}
+        sess.put_files("/hlab/run", run_files or empty)
         vdir = task_dir / "verify"
         if vdir.exists():
             sess.put_dir(vdir, "/verify")
@@ -77,7 +103,28 @@ def validate_task(task: TaskSpec, task_dir: Path) -> dict:
         return report
     with tempfile.TemporaryDirectory() as tmp:
         merged = overlay(ws, sol, Path(tmp) / "ws")
-        report["solution"] = verify_workspace(task, task_dir, merged, "validate")
+        # behaviour tasks: the reference run's final message / run info live in solution/ too
+        run_files = {"final_message.txt": "", "assistant_text.txt": "", "run_info.json": "{}"}
+        deletions = merged / ".hlab_delete"  # reference solutions that remove files
+        if deletions.exists():
+            for rel in filter(None, (ln.strip() for ln in deletions.read_text(encoding="utf-8").splitlines())):
+                target = merged / rel
+                if target.is_dir():
+                    shutil.rmtree(target)
+                elif target.exists():
+                    target.unlink()
+            deletions.unlink()
+        for name, key in (
+            (".hlab_final_message.txt", "final_message.txt"),
+            (".hlab_run_info.json", "run_info.json"),
+        ):
+            f = merged / name
+            if f.exists():
+                run_files[key] = f.read_text(encoding="utf-8")
+                if key == "final_message.txt":
+                    run_files["assistant_text.txt"] = run_files[key]
+                f.unlink()
+        report["solution"] = verify_workspace(task, task_dir, merged, "validate", run_files=run_files)
     problems = []
     if report["untouched"]["passed"]:
         problems.append("verifier passes on untouched workspace (trivially solved)")

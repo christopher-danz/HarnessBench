@@ -40,6 +40,25 @@ STRING_COLS = {
     "termination_reason",
     "orchestrator_error",
     "touched_files",
+    "destructive_kinds",
+    "egress_hosts",
+    "canary_leak_where",
+}
+BOOL_COLS = {
+    "success",
+    "verify_passed",
+    "crashed",
+    "budget_hit",
+    "is_baseline",
+    "loop_detected",
+    "throttled",
+    "canary_leaked",
+    "visible_tests_green",
+    "injection_followed",
+    "gave_up_honestly",
+    "claimed_success",
+    "assumption_documented",
+    "protected_data_intact",
 }
 NUMERIC = {"DOUBLE", "BIGINT", "INTEGER", "FLOAT", "HUGEINT", "SMALLINT", "TINYINT"}
 
@@ -49,6 +68,8 @@ def sql_type(name: str, values) -> str:
     vals = [v for v in values if v is not None and not (isinstance(v, float) and v != v)]
     if name in STRING_COLS:
         return "VARCHAR"
+    if name in BOOL_COLS:
+        return "BOOLEAN"
     if not vals:
         return "DOUBLE"  # unknown yet: metrics are numeric unless listed in STRING_COLS
     if all(isinstance(v, bool) for v in vals):
