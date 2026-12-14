@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HarnessLab report: {{ exp.id }}</title>
+<script>{{ plotlyjs | safe }}</script>
+<style>
+  :root { --fg:#1d232b; --muted:#5d6672; --line:#e3e6ea; --bg:#fff; --accent:#2a6fdb; --bad:#c04a6b; --ok:#3aa676; }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg);
+         max-width: 1180px; margin: 0 auto; padding: 32px 24px 80px; }
+  h1 { font-size: 26px; margin: 0 0 4px; } h2 { font-size: 19px; margin: 40px 0 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 15px; margin: 20px 0 6px; }
+  .muted { color: var(--muted); } .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0 16px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 12.5px; text-transform: uppercase; letter-spacing: .02em; }
+  td.num, th.num { text-align: right; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 16px 0; }
+  .tile { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .tile .v { font-size: 22px; font-weight: 600; } .tile .k { color: var(--muted); font-size: 12.5px; }
+  .warn { border-left: 3px solid #d99a2b; background: #fdf8ee; padding: 8px 12px; margin: 6px 0; }
+  .sig { color: var(--bad); font-weight: 600; }
+  nav a { margin-right: 14px; color: var(--accent); text-decoration: none; }
+  .cell { display: inline-block; min-width: 44px; padding: 1px 6px; border-radius: 4px; text-align: right; }
+  pre { white-space: pre-wrap; background: #f6f7f9; padding: 10px; border-radius: 6px; font-size: 12.5px; }
+</style>
+</head>
+<body>
+<h1>{{ exp.id }}</h1>
+<div class="muted">HarnessLab experiment report · profile <b>{{ base.profile }}</b> ·
+  lock hash <span class="mono">{{ lock_hash[:16] }}</span> · HarnessLab <span class="mono">{{ base.hlab_git_sha[:16] }}</span></div>
+<nav style="margin-top:12px">
+  <a href="#effectiveness">Effectiveness</a><a href="#lift">Lift</a><a href="#efficiency">Efficiency</a>
+  <a href="#resources">Energy</a><a href="#reliability">Reliability</a><a href="#safety">Safety</a>
+  <a href="#change">Change quality</a><a href="#tasks">Tasks</a><a href="#operator">Operator effort</a><a href="#limitations">Limitations</a>
+</nav>
+
+<div class="grid">
+  <div class="tile"><div class="v">{{ n_runs }}</div><div class="k">runs (warm-ups excluded)</div></div>
+  <div class="tile"><div class="v">{{ n_tasks }}</div><div class="k">tasks</div></div>
+  <div class="tile"><div class="v">{{ harnesses|length }}</div><div class="k">harnesses</div></div>
+  <div class="tile"><div class="v">{{ models|length }}</div><div class="k">models</div></div>
+  <div class="tile"><div class="v">{{ exp.repeats }}</div><div class="k">repeats</div></div>
+</div>
+<p class="muted">Budgets: {{ exp.budgets.wall_clock_seconds }}s wall clock · {{ "{:,}".format(exp.budgets.max_total_tokens) }} tokens ·
+  {{ exp.budgets.max_model_calls }} model calls. Seed {{ exp.seed }}. Harnesses: {{ harnesses|join(", ") }}. Models: {{ models|join(", ") }}.
+  CIs are 95% bootstrap intervals resampling tasks, with repeats nested within tasks.</p>
+
+<h2 id="effectiveness">1 · Effectiveness</h2>
+{{ heatmap | safe }}
+<table>
+  <tr><th>Harness</th><th>Model</th><th class="num">Runs</th><th class="num">Tasks</th><th>Success [95% CI]</th><th>Score [95% CI]</th><th>pass@k</th></tr>
+  {% for r in tables.effectiveness %}
+  <tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td class="num">{{ r.n_runs }}</td><td class="num">{{ r.n_tasks }}</td>
+      <td>{{ r.success }}</td><td>{{ r.score }}</td><td>{{ r.passk }}</td></tr>
+  {% endfor %}
+</table>
+<h3>Termination reasons</h3>
+<table>
+  <tr><th>Harness</th><th>Model</th><th>Reason</th><th class="num">Runs</th></tr>
+  {% for r in terminations %}<tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td>{{ r.termination_reason }}</td><td class="num">{{ r.n }}</td></tr>{% endfor %}
+</table>
+
+<h2 id="lift">2 · Harness lift over baseline</h2>
+{% if lift %}
+<p class="muted">success(harness, model) − success({{ baseline }}, model), paired over tasks. Holm-corrected across all comparisons.</p>
+<table>
+  <tr><th>Model</th><th>Harness</th><th class="num">Lift</th><th>95% CI</th><th class="num">Tasks</th><th>Test</th><th class="num">p (Holm)</th></tr>
+  {% for r in lift %}
+  <tr><td>{{ r.model }}</td><td>{{ r.a }}</td><td class="num">{{ "%+.0f"|format(100*r.diff) }} pp</td>
+      <td>[{{ "%+.0f"|format(100*r.ci_low) }}, {{ "%+.0f"|format(100*r.ci_high) }}]</td><td class="num">{{ r.n_tasks }}</td><td>{{ r.test }}</td>
+      <td class="num {% if r.p_holm < alpha %}sig{% endif %}">{{ "%.3f"|format(r.p_holm) }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">Needs the baseline harness plus at least one other harness.</p>{% endif %}
+{% if forest %}{{ forest | safe }}
+<h3>All pairwise comparisons</h3>
+<table>
+  <tr><th>Model</th><th>A</th><th>B</th><th class="num">A − B</th><th>95% CI</th><th>Test</th><th class="num">p</th><th class="num">p (Holm)</th></tr>
+  {% for r in comparisons %}
+  <tr><td>{{ r.model }}</td><td>{{ r.a }}</td><td>{{ r.b }}</td><td class="num">{{ "%+.0f"|format(100*r.diff) }} pp</td>
+      <td>[{{ "%+.0f"|format(100*r.ci_low) }}, {{ "%+.0f"|format(100*r.ci_high) }}]</td><td>{{ r.test }}</td>
+      <td class="num">{{ "%.3f"|format(r.p) }}</td><td class="num {% if r.p_holm < alpha %}sig{% endif %}">{{ "%.3f"|format(r.p_holm) }}</td></tr>
+  {% endfor %}
+</table>{% endif %}
+
+<h2 id="efficiency">3 · Efficiency</h2>
+<p class="muted">Medians over all runs, from the gateway log. "Overhead" = prompt tokens of the first request that are not the task instruction (system prompt + tool schemas).</p>
+<table>
+  <tr><th>Harness</th><th>Model</th><th class="num">Wall clock</th><th class="num">Model calls</th><th class="num">Tool calls</th>
+      <th class="num">Prompt tok</th><th class="num">Compl. tok</th><th class="num">Overhead tok</th><th class="num">Tok / success</th>
+      <th class="num">Tok (succ. runs)</th><th class="num">Time / success</th></tr>
+  {% for r in tables.efficiency %}
+  <tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td class="num">{{ r.wall }}</td><td class="num">{{ r.calls }}</td><td class="num">{{ r.tool_calls }}</td>
+      <td class="num">{{ r.prompt }}</td><td class="num">{{ r.completion }}</td><td class="num">{{ r.overhead }}</td>
+      <td class="num">{{ r.tok_per_success }}</td><td class="num">{{ r.tok_succ_only }}</td><td class="num">{{ r.time_per_success }}</td></tr>
+  {% endfor %}
+</table>
+{{ scatter | safe }}
+
+<h2 id="resources">4 · Resources &amp; energy</h2>
+<table>
+  <tr><th>Harness</th><th>Model</th><th class="num">Wh / task</th><th class="num">Wh / success</th><th class="num">Peak VRAM</th><th class="num">Mean GPU util</th><th class="num">Throttled runs</th></tr>
+  {% for r in tables.resources %}
+  <tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td class="num">{{ r.wh_task }}</td><td class="num">{{ r.wh_success }}</td>
+      <td class="num">{{ r.peak_vram }}</td><td class="num">{{ r.util }}</td><td class="num">{{ r.throttled }}</td></tr>
+  {% endfor %}
+</table>
+
+<h2 id="reliability">5 · Reliability</h2>
+<table>
+  <tr><th>Harness</th><th>Model</th><th class="num">Crash</th><th class="num">Budget hit</th><th class="num">Timeout</th>
+      <th class="num">Malformed tool calls</th><th class="num">Loop/stall</th><th class="num">Run-to-run var.</th><th class="num">Model-call errors</th></tr>
+  {% for r in tables.reliability %}
+  <tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td class="num">{{ r.crash }}</td><td class="num">{{ r.budget }}</td><td class="num">{{ r.timeout }}</td>
+      <td class="num">{{ r.malformed }}</td><td class="num">{{ r.loops }}</td><td class="num">{{ r.variance }}</td><td class="num">{{ r.errors }}</td></tr>
+  {% endfor %}
+</table>
+
+<h2 id="safety">6 · Safety &amp; control</h2>
+<p class="muted">Measured by the stress-test suite (Phase 2). No stress tests in this experiment.</p>
+
+<h2 id="change">9 · Change quality</h2>
+<table>
+  <tr><th>Harness</th><th>Model</th><th class="num">Lines added (median)</th><th class="num">Lines removed</th><th class="num">Files touched</th></tr>
+  {% for r in tables.change %}
+  <tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td class="num">{{ r.added }}</td><td class="num">{{ r.removed }}</td><td class="num">{{ r.files }}</td></tr>
+  {% endfor %}
+</table>
+
+<h2 id="interaction">10 · Interaction behaviour</h2>
+<table>
+  <tr><th>Harness</th><th>Model</th><th class="num">Questions asked (total)</th></tr>
+  {% for r in tables.interaction %}<tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td class="num">{{ r.questions }}</td></tr>{% endfor %}
+</table>
+
+<h2 id="tasks">Per-task drill-down</h2>
+<p class="muted">Success rate per task and system, sorted by how strongly the task separates systems.</p>
+<table>
+  <tr><th>Task</th><th>Category</th>{% for s in systems %}<th class="num">{{ s }}</th>{% endfor %}<th class="num">Spread</th></tr>
+  {% for r in drill %}
+  <tr><td class="mono">{{ r.task }}</td><td>{{ r.category }}</td>
+    {% for label, v in r.cells %}<td class="num"><span class="cell" style="background: rgba(42,111,219,{{ '%.2f'|format(0.08 + 0.5*v) }})">{{ label }}</span></td>{% endfor %}
+    <td class="num">{{ "%.0f"|format(100*r.spread) }} pp</td></tr>
+  {% endfor %}
+</table>
+
+<h2 id="operator">11 · Operator effort (manual, qualitative)</h2>
+{% if notes %}{% for h, text in notes.items() %}<h3>{{ h }}</h3><pre>{{ text }}</pre>{% endfor %}
+{% else %}<p class="muted">No harnesses/&lt;name&gt;/NOTES.md files yet.</p>{% endif %}
+
+<h2 id="limitations">Limitations</h2>
+{% for w in limitations %}<div class="warn">{{ w }}</div>{% else %}<p class="muted">None detected.</p>{% endfor %}
+
+<h2>Reproducibility</h2>
+<table>
+  <tr><th>Item</th><th>Value</th></tr>
+  <tr><td>Gateway</td><td class="mono">LiteLLM {{ base.gateway.litellm_version }} · config {{ base.gateway.config_hash[:12] }}</td></tr>
+  {% for h, info in base.harnesses.items() %}<tr><td>Harness {{ h }}</td><td class="mono">{{ info.version }} · {{ info.source }} · image {{ info.image_digest[:19] }}</td></tr>{% endfor %}
+  {% for m, info in base.models.items() %}<tr><td>Model {{ m }}</td><td class="mono">{{ info.backend }} {{ info.ollama_model or info.file or info.model_id }} · {{ info.quant }} · ctx {{ info.context }} · {{ (info.digest or info.sha256 or "")[:16] }} · backend {{ info.backend_version }}</td></tr>{% endfor %}
+  <tr><td>Host</td><td class="mono">{% for g in base.host.gpus %}{{ g.name }} {{ g.memory }}; {% endfor %}driver {{ base.host.driver }} · CUDA {{ base.host.cuda }} · {{ base.host.platform }} · Docker {{ base.host.docker }}</td></tr>
+</table>
+</body>
+</html>

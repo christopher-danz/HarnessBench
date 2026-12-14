@@ -1,0 +1,222 @@
+"""Unit tests for config, matrix, log parsing, diff, telemetry and verifier parsing (no Docker needed)."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from hlab.config.loader import load_experiment, load_profile, load_registry, repo_root
+from hlab.config.schemas import Budgets, Experiment
+from hlab.gateway.logparse import parse_gateway_log
+from hlab.gateway.manager import litellm_config
+from hlab.harness.base import list_harnesses, load_adapter, render
+from hlab.harness.simuser import SimulatedUser
+from hlab.metrics.diff import workspace_diff
+from hlab.orchestrator.matrix import expand, lock_hash
+from hlab.tasks.loader import discover, select
+from hlab.telemetry.sampler import summarize
+from hlab.verify.runner import parse_result
+
+
+def test_repo_configs_load():
+    exp = load_experiment(repo_root() / "experiments" / "toy.yaml")
+    assert exp.repeats == 2
+    prof = load_profile("legion-8gb")
+    assert prof.concurrency == 1 and prof.thermal.require_ac_power
+    reg = load_registry()
+    assert reg.models["qwen2.5-7b"].alias == "qwen2.5-7b"
+    assert reg.models["claude-sonnet"].cloud
+
+
+def test_toy_tasks_discovered_and_hashed():
+    tasks = discover("toy")
+    assert len(tasks) == 5
+    h1 = tasks[0].content_hash()
+    assert h1 == tasks[0].content_hash() and len(h1) == 64
+    assert len(select([{"toy": {"categories": ["bugfix"]}}])) == 1
+
+
+def _exp(**kw) -> Experiment:
+    base = dict(
+        id="e",
+        profile="legion-8gb",
+        seed=7,
+        harnesses=["h1", "h2"],
+        models=["m1", "m2"],
+        suites=[{"toy": {}}],
+        repeats=3,
+    )
+    base.update(kw)
+    return Experiment.model_validate(base)
+
+
+def test_matrix_grouped_by_model_and_deterministic():
+    tasks = discover("toy")
+    runs = expand(_exp(), tasks)
+    assert len(runs) == 2 * 2 * 5 * 3
+    models_in_order = [r.model for r in runs]
+    assert models_in_order == sorted(models_in_order, key=["m1", "m2"].index)  # blocks
+    assert [r.run_id for r in runs] == [r.run_id for r in expand(_exp(), tasks)]  # same seed, same order
+    assert [r.run_id for r in runs] != [r.run_id for r in expand(_exp(seed=8), tasks)]
+    assert len({r.run_id for r in runs}) == len(runs)
+    assert len({r.seed for r in runs}) == len(runs)
+
+
+def test_lock_hash_changes_with_inputs():
+    assert lock_hash({"a": 1, "b": [1, 2]}) == lock_hash({"b": [1, 2], "a": 1})
+    assert lock_hash({"a": 1}) != lock_hash({"a": 2})
+
+
+def test_budget_merge():
+    b = Budgets().merged({"max_model_calls": 5})
+    assert b.max_model_calls == 5 and b.wall_clock_seconds == 900
+
+
+def test_litellm_config_ollama():
+    reg = load_registry()
+    cfg = litellm_config([reg.models["qwen2.5-7b"]], load_profile("legion-8gb"), "k")
+    p = cfg["model_list"][0]["litellm_params"]
+    assert p["model"] == "openai/qwen2.5-7b-16k"
+    assert p["api_base"].endswith(":11434/v1")
+    assert cfg["general_settings"]["master_key"] == "k"
+
+
+def test_harness_manifests_valid_and_render():
+    names = list_harnesses()
+    assert "baseline-react" in names
+    for n in names:
+        a = load_adapter(n)
+        assert a.manifest.name == n
+        assert a.manifest.image_tag.startswith(f"hlab-harness-{n}:")
+    assert render("x {a} {b} {a}", {"a": "1", "b": "2"}) == "x 1 2 1"
+
+
+def test_simulated_user_counts():
+    u = SimulatedUser(task_answer="use pandas")
+    assert u.answer("which lib?") == "use pandas"
+    assert u.questions_asked == 1
+    assert SimulatedUser().answer("?") == "Proceed with your best judgment."
+
+
+def _write_jsonl(p: Path, recs):
+    p.write_text("\n".join(json.dumps(r) for r in recs) + "\n")
+
+
+def test_parse_gateway_log_openai(tmp_path):
+    def tc(args):
+        return {
+            "choices": [{"message": {"tool_calls": [{"function": {"name": "bash", "arguments": args}}]}}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 10},
+        }
+
+    req = {
+        "messages": [{"role": "system", "content": "S" * 300}, {"role": "user", "content": "U" * 100}],
+        "tools": [{"x": "T" * 100}],
+    }
+    recs = [
+        {
+            "event": "model_call",
+            "status": 200,
+            "api": "openai",
+            "request": req,
+            "response": tc('{"command":"ls"}'),
+            "usage": {"prompt_tokens": 100, "completion_tokens": 10},
+            "latency_s": 1.0,
+        },
+        {
+            "event": "model_call",
+            "status": 200,
+            "api": "openai",
+            "response": tc('{"command":"ls"}'),
+            "usage": {"prompt_tokens": 120, "completion_tokens": 10},
+            "latency_s": 1.0,
+        },
+        {
+            "event": "model_call",
+            "status": 200,
+            "api": "openai",
+            "response": tc('{"command":"ls"}'),
+            "usage": {"prompt_tokens": 140, "completion_tokens": 10},
+            "latency_s": 1.0,
+        },
+        {
+            "event": "model_call",
+            "status": 200,
+            "api": "openai",
+            "response": tc("{broken"),
+            "usage": {"prompt_tokens": 160, "completion_tokens": 10},
+            "latency_s": 1.0,
+        },
+        {"event": "model_call", "status": 500, "api": "openai", "latency_s": 0.1},
+        {"event": "budget_block", "kind": "budget_steps"},
+    ]
+    p = tmp_path / "g.jsonl"
+    _write_jsonl(p, recs)
+    m = parse_gateway_log(p)
+    assert m["model_calls"] == 5 and m["model_calls_ok"] == 4 and m["model_call_errors"] == 1
+    assert m["prompt_tokens"] == 520 and m["completion_tokens"] == 40 and m["total_tokens"] == 560
+    assert m["tool_calls"] == 4 and m["malformed_tool_calls"] == 1
+    assert m["max_identical_tool_call_repeat"] == 3 and m["loop_detected"]
+    assert m["budget_blocks"] == 1
+    assert m["first_request_prompt_tokens"] == 100
+    assert 0 < m["harness_overhead_tokens"] < 100
+
+
+def test_parse_gateway_log_streams(tmp_path):
+    openai_stream = "\n".join(
+        [
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"bash","arguments":"{\\"comm"}}]}}]}',
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"and\\": \\"ls\\"}"}}]}}]}',
+            "data: [DONE]",
+        ]
+    )
+    anth_stream = "\n".join(
+        [
+            'data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","name":"Read"}}',
+            'data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"p\\":1}"}}',
+        ]
+    )
+    p = tmp_path / "g.jsonl"
+    _write_jsonl(
+        p,
+        [
+            {"event": "model_call", "status": 200, "api": "openai", "response_stream": openai_stream, "usage": {}},
+            {"event": "model_call", "status": 200, "api": "anthropic", "response_stream": anth_stream, "usage": {}},
+        ],
+    )
+    m = parse_gateway_log(p)
+    assert m["tool_calls"] == 2 and m["malformed_tool_calls"] == 0
+
+
+def test_workspace_diff(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    (a / "src").mkdir(parents=True)
+    (b / "src").mkdir(parents=True)
+    (a / "src" / "x.py").write_text("one\ntwo\n")
+    (b / "src" / "x.py").write_text("one\nTWO\n")
+    (a / "gone.txt").write_text("bye\n")
+    (b / "new.txt").write_text("hi\n")
+    (b / "__pycache__").mkdir()
+    (b / "__pycache__" / "x.pyc").write_bytes(b"\0")
+    text, stats = workspace_diff(a, b)
+    assert stats["files_changed"] == 1 and stats["files_created"] == 1 and stats["files_deleted"] == 1
+    assert stats["diff_lines_added"] == 2 and stats["diff_lines_removed"] == 2
+    assert "+TWO" in text and "__pycache__" not in text
+
+
+def test_telemetry_energy_integration(tmp_path):
+    p = tmp_path / "t.csv"
+    # constant 36 W for 100 s -> 1 Wh
+    rows = ["ts,gpu,util_pct,vram_used_mb,power_w,temp_c,sm_clock_mhz,throttle_reasons"]
+    rows += [f"{t},0,50,4000,36,60,1500,0" for t in range(0, 101, 10)]
+    rows.append("101,0,90,5000,36,70,1200,64")  # hw thermal bit set
+    p.write_text("\n".join(rows))
+    s = summarize(p)
+    assert s["energy_wh"] == pytest.approx(36 * 101 / 3600)
+    assert s["peak_vram_mb"] == 5000 and s["throttled"] and s["max_gpu_temp_c"] == 70
+
+
+def test_verifier_output_parsing():
+    out = "noise\nHLAB_VERIFY_RESULT=" + json.dumps({"passed": True, "score": 1.0, "details": {}}) + "\n"
+    assert parse_result(out)["passed"] is True
+    assert parse_result("nothing")["passed"] is False

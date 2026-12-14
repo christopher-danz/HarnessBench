@@ -1,0 +1,20 @@
+# Python / tooling
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# HarnessLab local state
+.hlab/
+runs/
+results/
+.env
+
+# private held-out task suite (SPEC §12): keep it out of this repo
+tasks/own/*
+!tasks/own/README.md

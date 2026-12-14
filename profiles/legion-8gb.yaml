@@ -1,0 +1,18 @@
+name: legion-8gb
+host: wsl2            # orchestrator may also run natively on Windows; containers run in the WSL2 Docker VM
+gpu: "RTX 2070 Max-Q"
+vram_gb: 8
+backends: [llamacpp, ollama]
+max_params_b_q4: 8    # rough guide: ~7-8B at Q4 with 16k context
+default_context: 16384
+concurrency: 1        # one model, one run at a time
+thermal:
+  require_ac_power: true
+  cooldown_seconds: 30  # between runs; laptop throttles
+container:
+  cpus: 4
+  mem_gb: 6
+backend_urls:         # as seen from inside the gateway container
+  ollama: http://host.docker.internal:11434
+  llamacpp: http://host.docker.internal:8080
+gateway_port: 4000

@@ -1,0 +1,19 @@
+# Phase 4
+name: workstation-48gb
+host: linux
+gpus: ["RTX 3090", "RTX 3090 Ti"]
+vram_gb: 48
+backends: [llamacpp, vllm]
+max_params_b_q4: 70
+default_context: 32768
+concurrency: 2        # e.g. one model per GPU, or tensor-parallel single model
+thermal:
+  require_ac_power: false
+  cooldown_seconds: 0
+container:
+  cpus: 8
+  mem_gb: 16
+backend_urls:
+  llamacpp: http://host.docker.internal:8080
+  vllm: http://host.docker.internal:8000
+gateway_port: 4000

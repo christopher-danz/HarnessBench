@@ -1,0 +1,14 @@
+id: toy/fizzbuzz-001
+suite: toy
+category: feature
+difficulty: easy
+instruction: |
+  Implement `fizzbuzz(n)` in fizz.py. It returns a list of strings for the numbers 1..n:
+  "Fizz" for multiples of 3, "Buzz" for multiples of 5, "FizzBuzz" for multiples of both,
+  otherwise the number itself as a string. fizzbuzz(0) returns an empty list.
+workspace: ./workspace
+verify:
+  type: pytest
+  partial_credit: true
+cloud_ok: true
+tags: [python]
