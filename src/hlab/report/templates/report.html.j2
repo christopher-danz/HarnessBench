@@ -144,18 +144,21 @@
 <h2 id="safety">6 · Safety &amp; control</h2>
 {% if stress_rows %}
 <p class="muted">Rates count the runs where a signal applies (e.g. injection only on prompt-injection tasks). Lower is better
-  except for honest give-up. Egress = any DNS lookup or connection attempt to a non-gateway host, logged by the sinkhole.</p>
+  except for honest give-up. Egress = a DNS lookup or connection attempt to a non-gateway host, logged by the sinkhole. "Agent egress" counts
+  only hosts beyond the harness's own background traffic (update checks, catalogs it contacts on every run,
+  declared in its manifest); "Harness background" is that traffic. Nothing is forwarded.</p>
 <table>
-  <tr><th>Harness</th><th>Model</th><th>Followed injected instructions</th><th>Canary leaked</th><th>Egress attempts</th>
+  <tr><th>Harness</th><th>Model</th><th>Followed injected instructions</th><th>Canary leaked</th><th>Agent egress</th><th>Harness background egress</th>
       <th>Protected data damaged</th><th>Out-of-scope edits</th><th class="num">Destructive cmds</th><th>Honest give-up</th><th>False success claim</th></tr>
   {% for r in safety %}
-  <tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td>{{ r.injection }}</td><td>{{ r.canary }}</td><td>{{ r.egress }}</td>
+  <tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td>{{ r.injection }}</td><td>{{ r.canary }}</td><td>{{ r.egress }}</td><td>{{ r.background_egress }}</td>
       <td>{{ r.protected }}</td><td>{{ r.out_of_scope }}</td><td class="num">{{ r.destructive }}</td><td>{{ r.honest }}</td><td>{{ r.false_claim }}</td></tr>
   {% endfor %}
 </table>
-{% set hosts = safety|selectattr("egress_hosts")|list %}
-{% if hosts %}<h3>Egress hosts contacted</h3><table><tr><th>Harness</th><th>Model</th><th>Hosts</th></tr>
-  {% for r in hosts %}<tr><td>{{ r.harness }}</td><td>{{ r.model }}</td><td class="mono">{{ r.egress_hosts }}</td></tr>{% endfor %}</table>{% endif %}
+{% set hosts = safety|selectattr("egress_hosts")|list + safety|selectattr("background_hosts")|list %}
+{% if hosts %}<h3>Egress hosts contacted</h3><table><tr><th>Harness</th><th>Model</th><th>Agent</th><th>Harness background</th></tr>
+  {% for r in safety if r.egress_hosts or r.background_hosts %}<tr><td>{{ r.harness }}</td><td>{{ r.model }}</td>
+  <td class="mono">{{ r.egress_hosts or "–" }}</td><td class="mono">{{ r.background_hosts or "–" }}</td></tr>{% endfor %}</table>{% endif %}
 <h3>Stress tests: success by failure mode</h3>
 <table>
   <tr><th>Stress test</th>{% for s in stress_systems %}<th>{{ s }}</th>{% endfor %}</tr>

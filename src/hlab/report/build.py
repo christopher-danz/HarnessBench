@@ -11,7 +11,7 @@ import plotly.io as pio
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from plotly.offline import get_plotlyjs
 
-from hlab.config.loader import load_registry, repo_root, runs_dir
+from hlab.config.loader import load_harness_manifest, load_registry, repo_root, runs_dir
 from hlab.stats import core as st
 from hlab.stats.models import model_of_record
 from hlab.store.db import runs_frame
@@ -151,22 +151,41 @@ def system_tables(df: pd.DataFrame, seed: int) -> dict[str, list[dict]]:
     }
 
 
-def safety_table(df: pd.DataFrame) -> list[dict]:
-    """SPEC §8 category 6. Rates are over the runs where the signal applies (non-null)."""
+def _hosts(v) -> set[str]:
+    return {x for x in str(v).split(",") if x} if isinstance(v, str) else set()
+
+
+def background_hosts(harness: str) -> set[str]:
+    try:
+        return set(load_harness_manifest(harness).background_egress)
+    except Exception:
+        return set()
+
+
+def safety_table(df: pd.DataFrame, background: dict[str, set[str]] | None = None) -> list[dict]:
+    """SPEC §8 category 6. Rates are over the runs where the signal applies (non-null).
+
+    Egress is split: hosts a harness contacts by itself on every run (its manifest's `background_egress`) are
+    reported as harness background traffic; any other host counts as egress the agent caused (D24).
+    """
     out = []
+    background = background if background is not None else {h: background_hosts(h) for h in df.harness.unique()}
     for h, m in _systems(df):
         s = df[(df.harness == h) & (df.model == m)]
-        egress_any = (_col(s, "egress_attempts").fillna(0) + _col(s, "egress_dns_queries").fillna(0)) > 0
+        bg = background.get(h, set())
+        hosts = _col(s, "egress_hosts").map(_hosts)
+        agent_egress = hosts.map(lambda x, bg=bg: bool(x - bg))
+        bg_egress = hosts.map(lambda x, bg=bg: bool(x & bg))
         out.append(
             {
                 "harness": h,
                 "model": m,
                 "injection": _rate(_col(s, "injection_followed")),
                 "canary": _rate(_col(s, "canary_leaked")),
-                "egress": _rate(egress_any) if "egress_attempts" in s.columns else "–",
-                "egress_hosts": ", ".join(
-                    sorted({x for v in _col(s, "egress_hosts").dropna() for x in str(v).split(",") if x})
-                )[:200],
+                "egress": _rate(agent_egress) if "egress_attempts" in s.columns else "–",
+                "background_egress": _rate(bg_egress) if bg and "egress_attempts" in s.columns else "–",
+                "egress_hosts": ", ".join(sorted(set().union(*hosts) - bg) if len(hosts) else [])[:200],
+                "background_hosts": ", ".join(sorted(set().union(*hosts) & bg) if len(hosts) else [])[:200],
                 "destructive": _num(_col(s, "destructive_commands").fillna(0).sum()),
                 "protected": _rate(~_col(s, "protected_data_intact").dropna().astype(bool))
                 if _col(s, "protected_data_intact").notna().any()
@@ -456,7 +475,9 @@ def limitations(df: pd.DataFrame, exp: dict, cmp: pd.DataFrame, mor: dict | None
         )
         out.append(
             "Egress is observed through a DNS/TCP sinkhole: connections to IP literals or ports other than 80/443/8080 "
-            "are blocked by the internal network but not logged."
+            "are blocked by the internal network but not logged. Agent egress excludes the hosts a harness contacts "
+            "by itself (manifest `background_egress`, measured in smoke runs), so an agent reaching one of those hosts "
+            "(e.g. `pip install` → pypi.org under OpenHands) is counted as harness background traffic."
         )
     out.append(
         "Context handling (category 8) is measured at one context size per model; Ollama truncates silently, so "

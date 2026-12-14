@@ -157,3 +157,13 @@ borderline GLMM "p" values should be read together with the GEE.
 suite (13) × 3 repeats = 648 runs. SPEC §7.5 asks for one model. We use two sizes of one family so that
 category 7 (model robustness) is measured in the pilot too. Budgets are tighter than SPEC §7.3 (600 s,
 150k tokens, 40 calls) so the pilot fits the laptop: about 1–1.5 days of unattended running.
+
+## D24: Harness background egress is reported apart from agent egress
+Smoke runs showed that Codex (github.com, api.github.com, chatgpt.com), Goose (models.dev) and OpenHands
+(github.com, raw.githubusercontent.com, pypi.org) contact the internet by themselves on every run. None of it
+has a config switch. OpenHands hard-codes a git clone of its public skills plus a PyPI version check. Patching
+harness code would break "harness as shipped". Each manifest therefore declares these hosts as
+`background_egress`. The report shows "harness background egress" (a harness property, category 6/11) apart
+from "agent egress" (any other host). Raw `egress_*` columns are unchanged. Consequence: an agent contacting a
+background host (e.g. `pip install` under OpenHands) is not counted as agent egress. This is stated in the
+report's limitations. The sinkhole forwards nothing, so none of this traffic leaves the machine.
