@@ -1,0 +1,26 @@
+name: baseline-react
+display_name: Baseline ReAct (control)
+version: "0.1.1"
+source: local:harnesses/baseline-react/baseline_react.py
+api: openai
+headless: true
+is_baseline: true
+invocation:
+  cmd: >
+    python /opt/hlab/baseline_react.py
+      --model {model_alias}
+      --base-url {gateway_url}
+      --instruction-file {instruction_file}
+      --max-steps {max_steps}
+      --log {artifacts_dir}/trajectory.jsonl
+env:
+  OPENAI_API_KEY: "{gateway_key}"
+capabilities:
+  native_tool_calling: true
+  asks_user_questions: false
+  max_context_setting: null
+defaults:
+  temperature: 0.0
+notes: >
+  Deliberately minimal control condition: one bash tool, one write_file tool,
+  plain ReAct loop, no planning, no context management, retries only on HTTP 5xx.

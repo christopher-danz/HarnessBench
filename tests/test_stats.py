@@ -1,0 +1,96 @@
+"""Known-answer tests for hlab.stats (SPEC §8.1)."""
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy import stats as sps
+
+from hlab.stats import core as st
+
+
+def test_holm_known_answer():
+    # classic example: p = [0.01, 0.04, 0.03, 0.005] -> sorted 0.005,0.01,0.03,0.04
+    # adj: 4*0.005=0.02, 3*0.01=0.03, 2*0.03=0.06, 1*0.04=0.04 -> monotone 0.06
+    assert st.holm([0.01, 0.04, 0.03, 0.005]) == pytest.approx([0.03, 0.06, 0.06, 0.02])
+
+
+def test_holm_caps_at_one():
+    assert st.holm([0.6, 0.9]) == [1.0, 1.0]
+
+
+def test_pass_at_k():
+    assert st.pass_at_k(5, 0, 1) == 0.0
+    assert st.pass_at_k(5, 5, 3) == 1.0
+    assert st.pass_at_k(4, 2, 1) == pytest.approx(0.5)
+    # n=4, c=1, k=2 -> 1 - C(3,2)/C(4,2) = 1 - 3/6
+    assert st.pass_at_k(4, 1, 2) == pytest.approx(0.5)
+
+
+def test_mcnemar_exact():
+    # 8 discordant pairs, all favour a -> two-sided binomial p = 2 * 0.5^8
+    a = np.array([1] * 8 + [1, 0])
+    b = np.array([0] * 8 + [1, 0])
+    assert st.mcnemar(a, b) == pytest.approx(2 * 0.5**8)
+    assert st.mcnemar(a, a) == 1.0
+
+
+def test_permutation_exact_small():
+    # d = [1,1,1,1]: only all-plus / all-minus reach |mean| = 1 -> p = 2/16
+    assert st.paired_permutation_test(np.ones(4), np.zeros(4)) == pytest.approx(2 / 16)
+    assert st.paired_permutation_test(np.zeros(3), np.zeros(3)) == 1.0
+
+
+def test_permutation_matches_large_sample_direction():
+    rng = np.random.default_rng(1)
+    a = rng.normal(0.5, 1, 40)
+    b = np.zeros(40)
+    p = st.paired_permutation_test(a, b, n_perm=4000)
+    p_t = sps.ttest_rel(a, b).pvalue
+    assert p < 0.05 and abs(p - p_t) < 0.05
+
+
+def test_paired_bootstrap_constant_difference():
+    ci = st.paired_bootstrap_diff(np.full(10, 0.7), np.full(10, 0.2))
+    assert ci.estimate == pytest.approx(0.5)
+    assert ci.low == pytest.approx(0.5) and ci.high == pytest.approx(0.5)
+
+
+def test_cluster_bootstrap_ci_mean_and_coverage():
+    # per-task means are 0, 1, 0.5, 0.5 -> grand mean 0.5 regardless of repeats per task
+    df = pd.DataFrame(
+        {
+            "task_id": ["a"] * 4 + ["b"] * 2 + ["c"] * 2 + ["d"] * 2,
+            "success": [0, 0, 0, 0, 1, 1, 1, 0, 0, 1],
+        }
+    )
+    ci = st.cluster_bootstrap_ci(df, "success", seed=3)
+    assert ci.estimate == pytest.approx(0.5)  # task-weighted, not run-weighted (0.4)
+    assert ci.low < 0.5 < ci.high
+    assert ci.n == 4
+
+
+def test_cluster_bootstrap_degenerate():
+    df = pd.DataFrame({"task_id": ["a"], "success": [1.0]})
+    ci = st.cluster_bootstrap_ci(df, "success")
+    assert (ci.estimate, ci.low, ci.high) == (1.0, 1.0, 1.0)
+
+
+def test_min_detectable_effect_shrinks_with_n():
+    assert st.min_detectable_effect(100) < st.min_detectable_effect(25)
+    # n=25, p=.5: z=1.96+0.8416=2.8016, sd=sqrt(.5)=.7071 -> 2.8016*.7071/5
+    assert st.min_detectable_effect(25) == pytest.approx(2.8016 * 0.70711 / 5, rel=1e-3)
+
+
+def test_pairwise_comparisons_lift():
+    rows = []
+    for t in range(6):
+        for _ in range(2):
+            rows.append({"harness": "base", "model": "m", "task_id": f"t{t}", "success": 0.0})
+            rows.append({"harness": "good", "model": "m", "task_id": f"t{t}", "success": 1.0})
+    out = st.pairwise_comparisons(pd.DataFrame(rows), baseline="base")
+    assert len(out) == 1
+    r = out.iloc[0]
+    assert (r.a, r.b) == ("good", "base")
+    assert r["diff"] == pytest.approx(1.0)
+    assert r.p == pytest.approx(2 / 64)  # exact sign-flip test, 6 tasks
+    assert r.p_holm == pytest.approx(r.p)
