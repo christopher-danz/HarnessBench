@@ -1,0 +1,15 @@
+id: toy/csv-total-001
+suite: toy
+category: data-wrangling
+difficulty: easy
+instruction: |
+  sales.csv contains sales records. Compute the sum of the `amount` column for rows whose
+  `status` is "paid". Write the result with exactly two decimal places (e.g. 12.30) and
+  nothing else into a file named total.txt.
+workspace: ./workspace
+verify:
+  type: file_match
+  expected:
+    total.txt: "1240.75"
+cloud_ok: true
+tags: [csv]

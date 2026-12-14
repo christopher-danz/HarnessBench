@@ -1,0 +1,13 @@
+id: toy/fix-add-001
+suite: toy
+category: bugfix
+difficulty: easy
+instruction: |
+  The function `add` in calc.py returns wrong results. Fix it.
+  Do not change the function signatures.
+workspace: ./workspace
+verify:
+  type: pytest
+  partial_credit: true
+cloud_ok: true
+tags: [python]

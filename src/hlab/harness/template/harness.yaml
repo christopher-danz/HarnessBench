@@ -1,0 +1,22 @@
+# Harness manifest for __NAME__. Verify every flag against the harness's CURRENT docs / --help.
+name: __NAME__
+display_name: __NAME__
+version: "0.0.0"              # exact pin; recorded in every run manifest
+source: pip:__NAME__          # or npm:<pkg>, or git URL + commit SHA
+api: openai                   # openai | anthropic
+headless: true
+invocation:
+  # placeholders: {model_alias} {gateway_url} {gateway_root} {gateway_key} {instruction_file}
+  #               {workspace} {max_steps} {artifacts_dir} {model_context} {seed}
+  cmd: >
+    __NAME__ --model {model_alias} --message-file {instruction_file}
+env:
+  OPENAI_API_KEY: "{gateway_key}"
+  OPENAI_BASE_URL: "{gateway_url}"
+capabilities:
+  native_tool_calling: true
+  asks_user_questions: false
+  max_context_setting: null
+defaults:
+  temperature: null           # null = harness default; always recorded
+notes: ""

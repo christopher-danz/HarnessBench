@@ -1,0 +1,17 @@
+# Phase 0 acceptance experiment: 5 toy tasks x 2 repeats, control harness, one local model.
+id: exp-toy-v2
+profile: legion-8gb
+seed: 20261214
+harnesses: [baseline-react]
+models: [qwen2.5-7b]
+suites:
+  - toy: {}
+repeats: 2
+budgets: { wall_clock_seconds: 600, max_total_tokens: 150000, max_model_calls: 30, max_steps: 30 }
+cloud: false
+warmup: true
+analysis:
+  primary_metric: success
+  comparisons: lift_over_baseline
+  alpha: 0.05
+  correction: holm

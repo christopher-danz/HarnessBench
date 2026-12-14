@@ -1,0 +1,14 @@
+id: toy/hello-file-001
+suite: toy
+category: file-ops
+difficulty: easy
+instruction: |
+  Create a file named greeting.txt in the workspace root containing exactly the text:
+  Hello, HarnessLab!
+workspace: ./workspace
+verify:
+  type: file_match
+  expected:
+    greeting.txt: "Hello, HarnessLab!"
+cloud_ok: true
+tags: [files]

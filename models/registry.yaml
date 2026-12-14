@@ -1,0 +1,44 @@
+# Model registry (SPEC §5.1). Quantization, context, backend (+version) are part of a model's identity.
+# Ollama models: `ollama_model` is the Ollama tag; num_ctx must be baked into the tag (Modelfile PARAMETER num_ctx).
+models:
+  qwen2.5-7b:
+    family: qwen2.5
+    params_b: 7
+    backend: ollama
+    ollama_model: qwen2.5-7b-16k        # FROM qwen2.5:7b-instruct + num_ctx 16384
+    quant: Q4_K_M
+    context: 16384
+    profiles: [legion-8gb]
+  qwen3-8b:
+    family: qwen3
+    params_b: 8
+    backend: ollama
+    ollama_model: qwen3-8b-16k
+    quant: Q4_K_M
+    context: 16384
+    profiles: [legion-8gb]
+  qwen3-4b:
+    family: qwen3
+    params_b: 4
+    backend: ollama
+    ollama_model: qwen3-4b-16k
+    quant: Q4_K_M
+    context: 16384
+    profiles: [legion-8gb]
+  qwen-coder-7b:
+    family: qwen2.5-coder
+    params_b: 7
+    backend: llamacpp
+    file: Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf
+    sha256: null                        # filled in by `hlab models pull`
+    quant: Q4_K_M
+    context: 16384
+    llamacpp_args: ["--jinja", "-ngl", "99", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "-fa", "on"]
+    profiles: [legion-8gb, workstation-48gb]
+  claude-sonnet:
+    backend: cloud
+    provider: anthropic
+    model_id: claude-sonnet-5-5
+    cloud: true                         # blocked unless --allow-cloud and cloud: true in the experiment
+    context: 200000
+    profiles: [legion-8gb, workstation-48gb]

@@ -1,0 +1,7 @@
+id,customer,amount,status
+1,ACME,100.50,paid
+2,Globex,250.00,open
+3,Initech,999.99,paid
+4,Umbrella,75.00,refunded
+5,Hooli,140.26,paid
+6,Stark,300.00,open

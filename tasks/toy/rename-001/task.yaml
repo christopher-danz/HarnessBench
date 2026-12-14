@@ -1,0 +1,13 @@
+id: toy/rename-001
+suite: toy
+category: refactor
+difficulty: easy
+instruction: |
+  Rename the function `get_usr` in users.py to `get_user` and update every call site.
+  The behaviour must not change.
+workspace: ./workspace
+verify:
+  type: pytest
+  partial_credit: true
+cloud_ok: true
+tags: [python, refactor]
