@@ -20,6 +20,7 @@ def compute_metrics(
     error: str | None,
     gateway_state: dict | None = None,
     harness_is_baseline: bool = False,
+    budgets: dict | None = None,
 ) -> dict[str, Any]:
     if harness_result is None:
         reason = "crash"
@@ -34,8 +35,17 @@ def compute_metrics(
     # a budget block seen by the gateway wins over a generic crash (the harness died of it)
     if reason in ("crash", "completed") and gateway.get("budget_blocks") and gateway_state:
         reason = gateway_state.get("exhausted") or reason
+    # a run that used up its call/token budget hit the budget, whoever stopped it (gateway or harness)
+    if reason in ("completed", "crash") and budgets:
+        max_calls = min(x for x in (budgets.get("max_model_calls"), budgets.get("max_steps"), 10**9) if x)
+        if gateway.get("model_calls", 0) >= max_calls:
+            reason = "budget_steps"
+        elif budgets.get("max_total_tokens") and gateway.get("total_tokens", 0) >= budgets["max_total_tokens"]:
+            reason = "budget_tokens"
     budget_hit = reason in ("timeout", "budget_tokens", "budget_steps")
-    passed = bool(verify.get("passed"))
+    verify_passed = bool(verify.get("passed"))
+    # SPEC 7.3: hitting a budget = failed run (censored observation); raw verifier result kept separately
+    passed = verify_passed and not budget_hit
     m: dict[str, Any] = {
         "run_id": spec.run_id,
         "experiment_id": spec.experiment_id,
@@ -51,6 +61,7 @@ def compute_metrics(
         "seed": spec.seed,
         # effectiveness
         "success": passed,
+        "verify_passed": verify_passed,
         "score": float(verify.get("score") or 0.0),
         # termination / reliability
         "termination_reason": reason,
