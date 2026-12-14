@@ -1,0 +1,24 @@
+name: opencode
+display_name: opencode
+version: "1.19.6"
+source: npm:opencode-ai
+api: openai
+headless: true
+invocation:
+  # verified with `opencode run --help` of 1.19.6: --auto auto-approves permissions, --format json emits events
+  cmd: >
+    opencode run --auto --format json --dir /workspace
+                 -m hlab/{model_alias}
+                 "$(cat {instruction_file})"
+env:
+  HLAB_KEY: "{gateway_key}"
+  OPENCODE_DISABLE_AUTOUPDATE: "1"
+capabilities:
+  native_tool_calling: true
+  asks_user_questions: false
+  max_context_setting: "provider.models.<id>.limit.context (opencode.json)"
+defaults:
+  temperature: null
+notes: >
+  Config is written by adapter.py to ~/.config/opencode/opencode.json. 1.19.6 uses the V1 config schema
+  (provider/npm/options, permission); the online docs already describe a later V2 schema.

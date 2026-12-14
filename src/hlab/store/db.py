@@ -28,25 +28,71 @@ def _df(rows: list[dict]) -> pd.DataFrame:
     return df
 
 
-def _upsert(con: duckdb.DuckDBPyConnection, df: pd.DataFrame) -> None:
+STRING_COLS = {
+    "run_id",
+    "experiment_id",
+    "harness",
+    "model",
+    "task_id",
+    "suite",
+    "category",
+    "difficulty",
+    "termination_reason",
+    "orchestrator_error",
+    "touched_files",
+}
+NUMERIC = {"DOUBLE", "BIGINT", "INTEGER", "FLOAT", "HUGEINT", "SMALLINT", "TINYINT"}
+
+
+def sql_type(name: str, values) -> str:
+    """Column type from the Python values (all numbers -> DOUBLE, to avoid int/float conflicts)."""
+    vals = [v for v in values if v is not None and not (isinstance(v, float) and v != v)]
+    if name in STRING_COLS:
+        return "VARCHAR"
+    if not vals:
+        return "DOUBLE"  # unknown yet: metrics are numeric unless listed in STRING_COLS
+    if all(isinstance(v, bool) for v in vals):
+        return "BOOLEAN"
+    if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals):
+        return "DOUBLE"
+    return "VARCHAR"
+
+
+def widen(existing: str, want: str) -> str:
+    if existing == want:
+        return existing
+    if existing == "NULL":
+        return want
+    if existing in NUMERIC and want in NUMERIC:
+        return "DOUBLE"
+    return "VARCHAR"
+
+
+def _upsert(con: duckdb.DuckDBPyConnection, rows: list[dict]) -> None:
+    df = _df(rows)
+    types = {c: sql_type(c, df[c].tolist()) for c in df.columns}
     con.register("incoming", df)
     exists = con.execute("select count(*) from information_schema.tables where table_name = ?", [TABLE]).fetchone()[0]
     if not exists:
-        con.execute(f"create table {TABLE} as select * from incoming")
-        return
-    cols = {r[0] for r in con.execute(f"describe {TABLE}").fetchall()}
-    for c in df.columns:
-        if c not in cols:
-            dtype = con.execute(f'select typeof("{c}") from incoming limit 1').fetchone()[0]
-            con.execute(f'alter table {TABLE} add column "{c}" {dtype}')
+        cols_sql = ", ".join(f'"{c}" {t}' for c, t in types.items())
+        con.execute(f"create table {TABLE} ({cols_sql})")
+    current = {r[0]: r[1] for r in con.execute(f"describe {TABLE}").fetchall()}
+    for c, t in types.items():
+        if c not in current:
+            con.execute(f'alter table {TABLE} add column "{c}" {t}')
+            current[c] = t
+        elif (w := widen(current[c], t)) != current[c]:
+            con.execute(f'alter table {TABLE} alter "{c}" type {w}')
+            current[c] = w
     con.execute(f"delete from {TABLE} where (experiment_id, run_id) in (select experiment_id, run_id from incoming)")
     collist = ", ".join(f'"{c}"' for c in df.columns)
-    con.execute(f"insert into {TABLE} ({collist}) select {collist} from incoming")
+    casts = ", ".join(f'try_cast("{c}" as {current[c]}) as "{c}"' for c in df.columns)
+    con.execute(f"insert into {TABLE} ({collist}) select {casts} from incoming")
 
 
 def append_run(db_path: Path, metrics: dict) -> None:
     with duckdb.connect(str(db_path)) as con:
-        _upsert(con, _df([metrics]))
+        _upsert(con, [metrics])
 
 
 def load_experiment_runs(exp_dir: Path) -> list[dict]:
@@ -67,7 +113,7 @@ def rebuild(db_path: Path | None = None) -> int:
         rows = load_experiment_runs(exp_dir)
         if rows:
             with duckdb.connect(str(db_path)) as con:
-                _upsert(con, _df(rows))
+                _upsert(con, rows)
             n += len(rows)
     return n
 

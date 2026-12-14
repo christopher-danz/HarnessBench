@@ -1,0 +1,30 @@
+name: mini-swe-agent
+display_name: mini-SWE-agent
+version: "2.4.6"
+source: pip:mini-swe-agent
+api: openai
+headless: true
+invocation:
+  # flags verified against minisweagent/run/mini.py of 2.4.6 (typer options -m -t -y -l -c -o --exit-immediately)
+  cmd: >
+    mini -m openai/{model_alias} -t "$(cat {instruction_file})" -y --exit-immediately -l 0
+         -c mini.yaml
+         -c agent.step_limit={max_steps}
+         -c model.model_kwargs.api_base={gateway_url}
+         -c model.model_kwargs.temperature=0
+         -c model.cost_tracking=ignore_errors
+         -c environment.cwd=/workspace
+         -o {artifacts_dir}/trajectory.json
+env:
+  OPENAI_API_KEY: "{gateway_key}"
+  MSWEA_CONFIGURED: "true"          # skip the interactive first-run setup
+  MSWEA_COST_TRACKING: ignore_errors
+  LITELLM_LOCAL_MODEL_COST_MAP: "True"   # no internet in the container
+  TERM: dumb
+capabilities:
+  native_tool_calling: true         # v2 uses a single `bash` tool via tool calling
+  asks_user_questions: false
+  max_context_setting: null
+defaults:
+  temperature: 0.0
+notes: "v2 config keys: agent.step_limit, agent.cost_limit, model.model_kwargs.*, environment.cwd."

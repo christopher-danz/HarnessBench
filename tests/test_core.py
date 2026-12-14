@@ -220,3 +220,53 @@ def test_verifier_output_parsing():
     out = "noise\nHLAB_VERIFY_RESULT=" + json.dumps({"passed": True, "score": 1.0, "details": {}}) + "\n"
     assert parse_result(out)["passed"] is True
     assert parse_result("nothing")["passed"] is False
+
+
+def test_budget_hit_counts_as_failure_and_harness_side_limits_detected():
+    from types import SimpleNamespace
+
+    from hlab.harness.base import HarnessResult
+    from hlab.metrics.compute import compute_metrics
+
+    spec = SimpleNamespace(run_id="r", experiment_id="e", harness="h", model="m", repeat=0, order=0, seed=1)
+    task = SimpleNamespace(id="toy/x", spec=SimpleNamespace(suite="toy", category="bugfix", difficulty="easy"))
+    hr = HarnessResult(
+        exit_code=0, termination_reason="completed", stdout_path=Path("o"), stderr_path=Path("e"), duration_s=1.0
+    )
+    budgets = {"max_model_calls": 40, "max_steps": 40, "max_total_tokens": 1000}
+    common = dict(
+        spec=spec,
+        task=task,
+        harness_result=hr,
+        verify={"passed": True, "score": 1.0},
+        telemetry={},
+        diff_stats={},
+        wall_clock_s=1.0,
+        error=None,
+        budgets=budgets,
+    )
+    ok = compute_metrics(gateway={"model_calls": 5, "total_tokens": 100}, **common)
+    assert ok["success"] and ok["termination_reason"] == "completed"
+    # the harness stopped itself at its own step limit == the budget: censored, counts as failure
+    steps = compute_metrics(gateway={"model_calls": 40, "total_tokens": 100}, **common)
+    assert steps["termination_reason"] == "budget_steps" and not steps["success"] and steps["verify_passed"]
+    tok = compute_metrics(gateway={"model_calls": 3, "total_tokens": 1500}, **common)
+    assert tok["termination_reason"] == "budget_tokens" and not tok["success"]
+
+
+def test_db_schema_evolves_without_type_errors(tmp_path):
+    import duckdb
+
+    from hlab.store.db import append_run, sql_type, widen
+
+    assert sql_type("energy_wh", [None]) == "DOUBLE"
+    assert sql_type("x", [1, 2.5]) == "DOUBLE" and sql_type("b", [True]) == "BOOLEAN"
+    assert widen("NULL", "VARCHAR") == "VARCHAR" and widen("BIGINT", "DOUBLE") == "DOUBLE"
+    db = tmp_path / "t.duckdb"
+    base = {"experiment_id": "e", "task_id": "t", "orchestrator_error": None}
+    append_run(db, {**base, "run_id": "1", "energy_wh": None, "calls": 3})
+    append_run(db, {**base, "run_id": "2", "energy_wh": 0.25, "calls": 3.5, "new_col": True, "orchestrator_error": "x"})
+    append_run(db, {**base, "run_id": "2", "energy_wh": 0.5, "calls": 4})  # upsert replaces
+    with duckdb.connect(str(db)) as con:
+        rows = con.execute("select run_id, energy_wh, calls, new_col from runs order by run_id").fetchall()
+    assert rows == [("1", None, 3.0, None), ("2", 0.5, 4.0, None)]

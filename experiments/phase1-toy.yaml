@@ -1,0 +1,17 @@
+# Phase 1 acceptance: all four harnesses x two local models on the toy suite.
+id: exp-phase1-toy-v1
+profile: legion-8gb
+seed: 20261215
+harnesses: [baseline-react, mini-swe-agent, aider, opencode]
+models: [qwen2.5-7b, qwen3-8b]
+suites:
+  - toy: {}
+repeats: 2
+budgets: { wall_clock_seconds: 600, max_total_tokens: 150000, max_model_calls: 40, max_steps: 40 }
+cloud: false
+warmup: true
+analysis:
+  primary_metric: success
+  comparisons: lift_over_baseline
+  alpha: 0.05
+  correction: holm
