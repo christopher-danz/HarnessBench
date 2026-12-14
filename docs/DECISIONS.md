@@ -70,3 +70,25 @@ Doing it for all harnesses keeps the condition identical. `.git/` is ignored by 
 Harnesses that embed LiteLLM (mini-swe-agent, Aider) get `LITELLM_LOCAL_MODEL_COST_MAP=True`;
 update checks and analytics are disabled via flags or env. Any assets a harness downloads lazily
 (tokenizers, provider packages) are fetched at image build time.
+
+## D11: `success` excludes budget hits; harness-side limits count as budget hits
+SPEC §7.3: "hitting a budget = failed run". `success = verify_passed AND NOT budget_hit`; the raw
+verifier result is kept as `verify_passed`. A harness that stops itself at its own step limit
+(configured from our budget, e.g. mini-swe-agent's `agent.step_limit`) has used the call budget, so a run
+with `model_calls >= max_model_calls` (or tokens ≥ budget) is recorded as `budget_steps` / `budget_tokens`,
+whoever stopped it.
+
+## D12: `workspace_ignore` in harness manifests
+Some harnesses write caches into the repo (Aider's `.aider.tags.cache.v4` cannot be relocated). The
+manifest's `workspace_ignore` globs exclude those from the workspace diff and change-quality metrics.
+They stay in the workspace the verifier sees.
+
+## D13: opencode 1.19.6 uses the V1 config schema
+The online docs describe a later "V2" schema (`providers`/`package`/`settings`, `permissions`). The pinned
+1.19.6 was verified empirically with the V1 schema (`provider`/`npm`/`options`, `permission`), offline,
+against the gateway. Re-verify on every version bump.
+
+## D14: DuckDB types are explicit and widen on conflict
+Column types come from the metric values (bool → BOOLEAN, numbers → DOUBLE, else VARCHAR; known
+identifier columns are VARCHAR). A column that first appears as all-NULL is DOUBLE; type conflicts widen
+the column (numeric → DOUBLE, otherwise VARCHAR). The DB can always be rebuilt from the run folders.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import fnmatch
 from pathlib import Path
 
 from hlab.util import iter_files
@@ -10,11 +11,13 @@ from hlab.util import iter_files
 SKIP_PARTS = {".git", "__pycache__", ".pytest_cache"}
 
 
-def _files(root: Path) -> dict[str, bytes]:
+def _files(root: Path, ignore: tuple[str, ...] = ()) -> dict[str, bytes]:
     out = {}
     for p in iter_files(root):
         rel = p.relative_to(root)
         if any(part in SKIP_PARTS for part in rel.parts):
+            continue
+        if any(fnmatch.fnmatch(rel.as_posix(), g) for g in ignore):
             continue
         out[rel.as_posix()] = p.read_bytes()
     return out
@@ -26,8 +29,8 @@ def _text(b: bytes) -> list[str] | None:
     return b.decode("utf-8", errors="replace").replace("\r\n", "\n").splitlines(keepends=True)
 
 
-def workspace_diff(before: Path, after: Path) -> tuple[str, dict]:
-    a, b = _files(before), _files(after)
+def workspace_diff(before: Path, after: Path, ignore: list[str] | tuple[str, ...] = ()) -> tuple[str, dict]:
+    a, b = _files(before, tuple(ignore)), _files(after, tuple(ignore))
     chunks: list[str] = []
     added = removed = 0
     changed: list[str] = []

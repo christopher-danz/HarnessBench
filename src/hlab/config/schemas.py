@@ -51,6 +51,8 @@ class HarnessManifest(_Strict):
     capabilities: HarnessCapabilities = Field(default_factory=HarnessCapabilities)
     defaults: dict[str, Any] = Field(default_factory=dict)
     is_baseline: bool = False
+    # harness-owned files in /workspace (caches, histories) excluded from diff / change-quality metrics
+    workspace_ignore: list[str] = Field(default_factory=list)
     notes: str = ""
 
     @property

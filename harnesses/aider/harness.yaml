@@ -1,0 +1,34 @@
+name: aider
+display_name: Aider
+version: "0.86.2"
+source: pip:aider-chat
+api: openai
+headless: true
+invocation:
+  # flags verified with `aider --help` of 0.86.2 inside the image (see NOTES.md)
+  cmd: >
+    aider --model openai/{model_alias}
+          --openai-api-base {gateway_url}
+          --yes-always --no-auto-commits --no-dirty-commits
+          --no-show-model-warnings --no-check-update --analytics-disable
+          --no-pretty --no-fancy-input --no-stream --no-gitignore --disable-playwright
+          --no-show-release-notes
+          --chat-history-file {artifacts_dir}/aider.chat.history.md
+          --input-history-file {artifacts_dir}/aider.input.history
+          --llm-history-file {artifacts_dir}/aider.llm.history
+          --map-tokens 1024
+          --max-chat-history-tokens 4096
+          --message-file {instruction_file}
+env:
+  OPENAI_API_KEY: "{gateway_key}"
+  LITELLM_LOCAL_MODEL_COST_MAP: "True"
+  AIDER_CHECK_UPDATE: "false"
+  TERM: dumb
+capabilities:
+  native_tool_calling: false   # aider uses edit formats
+  asks_user_questions: true
+  max_context_setting: "--max-chat-history-tokens"
+defaults:
+  temperature: null            # aider default (0 for most models); recorded
+workspace_ignore: [".aider*", ".aider*/**"]   # tags cache has no relocation flag
+notes: "Verify flags against current docs before each version bump."

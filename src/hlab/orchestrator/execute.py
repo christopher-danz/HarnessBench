@@ -151,7 +151,7 @@ def execute_run(
 
         final_ws = tmp / "final"
         session.get_dir("/workspace", final_ws)
-        diff_text, diff_stats = workspace_diff(task.workspace, final_ws)
+        diff_text, diff_stats = workspace_diff(task.workspace, final_ws, adapter.manifest.workspace_ignore)
         (run_dir / "workspace.diff").write_text(diff_text, encoding="utf-8")
         session.remove()
         session = None
@@ -198,6 +198,7 @@ def execute_run(
         error=error,
         gateway_state=gw_state,
         harness_is_baseline=adapter.manifest.is_baseline,
+        budgets=budgets.model_dump(),
     )
     manifest["finished_at"] = utcnow_iso()
     manifest["telemetry_available"] = sampler.available
