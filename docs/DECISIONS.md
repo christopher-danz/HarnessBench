@@ -201,3 +201,11 @@ With defaults, Qwen Code 0.30.0 offers its file and shell tools directly, plus a
 All calls were refused, and it looped until the token budget ran out. The adapter excludes those three tools
 with the standard `tools.exclude` setting, so every capability stays directly available. This is the only
 behaviour-changing operator adjustment in the comparison. It is disclosed in harnesses/qwen-code/NOTES.md.
+
+## D29: Host sleep during experiments
+On 2026-12-15 the laptop went into standby during a run (13:17–14:49). The run was frozen for 94 minutes and
+ended up recorded as a crash. Fix: `hlab run`/`resume` ask Windows to stay awake
+(`SetThreadExecutionState(ES_SYSTEM_REQUIRED)`), which prevents idle sleep. Explicit sleep (Start menu, lid,
+power button) cannot be prevented. It is detected as a wall-clock gap far beyond the 2 s poll interval.
+The run is then marked `host_suspended`, moved to `<exp>/_suspended/` (kept for inspection, never analysed)
+and repeated, up to 2 retries. A failing gateway status poll no longer ends a run.

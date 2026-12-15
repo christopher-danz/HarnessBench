@@ -14,6 +14,8 @@ from pathlib import Path
 import docker
 from docker.models.containers import Container
 
+from hlab.power import suspended_during
+
 INTERNAL_NETWORK = "hlab-internal"
 AGENT_UID = 1000
 
@@ -240,14 +242,24 @@ class ContainerSession:
         t.start()
         timed_out = False
         aborted = None
+        last_tick = t0
         while t.is_alive():
             t.join(poll_s)
             if not t.is_alive():
                 break
-            if time.time() - t0 > timeout_s:
+            now = time.time()
+            if suspended_during(last_tick, now, poll_s):
+                aborted = "host_suspended"  # the run is invalid; the experiment loop repeats it
+            elif now - t0 > timeout_s:
                 timed_out = True
             elif abort_check is not None:
-                aborted = abort_check()
+                try:
+                    aborted = abort_check()
+                except Exception:  # a failed status poll must not end the run; the next poll retries
+                    aborted = None
+                if suspended_during(now, time.time(), poll_s):
+                    aborted = "host_suspended"
+            last_tick = time.time()
             if timed_out or aborted:
                 try:
                     self.container.kill()

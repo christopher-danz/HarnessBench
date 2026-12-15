@@ -16,6 +16,7 @@ from hlab.harness.base import HarnessAdapter, load_adapter
 from hlab.models import backends
 from hlab.orchestrator.execute import execute_run
 from hlab.orchestrator.matrix import RunSpec, expand, lock_hash, lock_payload
+from hlab.power import keep_awake
 from hlab.store import db
 from hlab.tasks.loader import LoadedTask, select
 from hlab.util import git_sha, read_json, sha256_tree, utcnow_iso, write_json
@@ -109,11 +110,33 @@ def base_manifest(p: Prepared, gw: gwm.GatewayState) -> dict:
     }
 
 
+MAX_SUSPEND_RETRIES = 2
+
+
+def quarantine_run(exp_dir: Path, run_id: str) -> Path | None:
+    """Move an invalid run folder to <exp>/_suspended/ so `is_complete` no longer sees it."""
+    src = exp_dir / run_id
+    if not src.exists():
+        return None
+    dst = exp_dir / "_suspended" / f"{run_id}-{int(time.time())}"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dst))
+    return dst
+
+
 def is_complete(run_dir: Path) -> bool:
     return (run_dir / "metrics.json").exists()
 
 
-def run_experiment(
+def run_experiment(*args, log: Callable[[str], None] = print, **kwargs) -> Prepared:
+    """Run (or resume) an experiment while asking the OS not to idle-sleep (D29)."""
+    with keep_awake() as awake:
+        if not awake:
+            log("note: could not ask the OS to stay awake; a host suspend repeats the affected run")
+        return _run_experiment(*args, log=log, **kwargs)
+
+
+def _run_experiment(
     exp_path: Path,
     *,
     profile_override: str | None = None,
@@ -177,7 +200,18 @@ def run_experiment(
             if i and cool:
                 time.sleep(cool)
             log(f"[{model}] run {done + 1}: {r.harness} / {r.task_id} / r{r.repeat}")
-            m = execute_run(r, task_by_id[r.task_id], p.adapters[r.harness], run_dir=p.exp_dir / r.run_id, **common)
+            for attempt in range(1 + MAX_SUSPEND_RETRIES):
+                m = execute_run(r, task_by_id[r.task_id], p.adapters[r.harness], run_dir=p.exp_dir / r.run_id, **common)
+                if m["termination_reason"] != "host_suspended":
+                    break
+                # the host slept mid-run: the run is invalid, keep it for inspection and repeat it (D29)
+                quarantine_run(p.exp_dir, r.run_id)
+                log(f"    -> host was suspended; repeating the run (attempt {attempt + 2})")
+                gwm.restart_gateway(gw)
+                backends.reset(spec)
+            if m["termination_reason"] == "host_suspended":
+                log("    -> host suspended again; run left incomplete (hlab resume repeats it)")
+                continue
             db.append_run(db_path, m)
             if m["termination_reason"] in ("timeout", "budget_tokens", "budget_steps", "crash"):
                 # make sure no orphaned generation keeps the GPU busy for the next run
