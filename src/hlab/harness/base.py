@@ -19,7 +19,9 @@ from hlab.config.schemas import Budgets, HarnessManifest
 from hlab.docker_util import ContainerSession, docker_build, docker_client
 from hlab.harness.simuser import SimulatedUser
 
-TerminationReason = Literal["completed", "timeout", "budget_tokens", "budget_steps", "crash", "gave_up"]
+TerminationReason = Literal[
+    "completed", "timeout", "budget_tokens", "budget_steps", "crash", "gave_up", "host_suspended"
+]
 BASE_IMAGE = "hlab-harness-base:1"
 INSTRUCTION_PATH = "/hlab/instruction.md"
 ARTIFACTS_PATH = "/hlab/artifacts"
