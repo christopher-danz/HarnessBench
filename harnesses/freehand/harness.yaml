@@ -1,0 +1,25 @@
+name: freehand
+display_name: FreeHand
+version: "0.1.5"
+source: pypi:freehand-ai
+api: openai
+headless: true
+invocation:
+  # docs/usage.md: -p TASK = headless (final summary on stdout), --json = JSONL events; no approval prompts
+  # exist at all ("no sandbox"); custom endpoint via --provider openai-chat --api-base --api-key-env
+  cmd: >
+    cd {workspace} && freehand --provider openai-chat --api-base {gateway_url}
+                               --model {model_alias} --api-key-env HLAB_KEY
+                               --json -p "$(cat {instruction_file})"
+env:
+  HLAB_KEY: "{gateway_key}"
+  FREEHAND_HOME: "/home/agent/.freehand"
+capabilities:
+  native_tool_calling: true
+  asks_user_questions: false
+  max_context_setting: "context_window (config.json)"
+defaults:
+  temperature: null
+notes: >
+  Microsoft's minimal harness: one bash tool and a ~200-word prompt. Config (max_turns, context window,
+  no session titles, no model catalog, bounded retries) is written by adapter.py to $FREEHAND_HOME/config.json.

@@ -177,3 +177,27 @@ mid-experiment. The gateway therefore refuses an OpenRouter model unless its reg
 `data_collection: deny`, because the private own suite would otherwise go to providers that may retain
 prompts. The upstream that served each call is visible in the logged response (`gateway.jsonl`).
 `litellm_params` is a generic per-model passthrough. It cannot override `model`, `api_key` or `api_base`.
+
+## D26: Ollama KV cache in q8_0 on the 8 GB profile
+With an f16 KV cache, qwen3-8b at 16k context needs 7.8 GB, and Ollama put about 20% of it on the CPU. That
+caused timeouts which measured the GPU rather than the harness. The Ollama server now runs with
+`OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0`: 6.3 GB, 100% on the GPU, same 16k context. This
+matches the llama.cpp path (`--cache-type-k/v q8_0`). Runs before 2026-12-14 (Phase 1, the stopped pilot)
+used an f16 KV cache and are not directly comparable on speed.
+
+## D27: The pilot was replaced by an open-source harness comparison
+The owner stopped the SPEC §7.5 pilot (2 harnesses × 2 models × 3 repeats = 648 runs) after 5 runs. Its
+comparison (baseline vs mini-swe-agent) does not answer the question of interest: how open-source harnesses
+compare on a local model. `experiments/oss-compare.yaml` runs 9 open-source harnesses (mini-swe-agent,
+Aider, opencode, Goose, OpenHands, Codex, Qwen Code, Pi, FreeHand) plus the baseline × qwen3-8b × own +
+stress suites (54 tasks) × 1 repeat = 540 runs. It also serves the pilot's purposes (task
+calibration, budget check, full report). One repeat cannot separate run-to-run noise from small effects. A
+follow-up with repeats will focus on the most relevant harnesses. Claude Code (not open source) is excluded.
+Its adapter stays.
+
+## D28: Qwen Code runs without its deferred-tool bridge
+With defaults, Qwen Code 0.30.0 offers its file and shell tools directly, plus a bridge (`tool_search` +
+`tool_call`) and a skill loader. qwen3-8b routed every call through `tool_call` without the required `name`.
+All calls were refused, and it looped until the token budget ran out. The adapter excludes those three tools
+with the standard `tools.exclude` setting, so every capability stays directly available. This is the only
+behaviour-changing operator adjustment in the comparison. It is disclosed in harnesses/qwen-code/NOTES.md.

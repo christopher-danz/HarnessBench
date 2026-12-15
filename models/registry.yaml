@@ -16,6 +16,8 @@ models:
     ollama_model: qwen3-8b-16k
     quant: Q4_K_M
     context: 16384
+    # Ollama server env (DECISIONS D26): OLLAMA_FLASH_ATTENTION=1, OLLAMA_KV_CACHE_TYPE=q8_0 -> 6.3 GB, 100% GPU
+    kv_cache: q8_0
     profiles: [legion-8gb]
   qwen3-4b:
     family: qwen3
