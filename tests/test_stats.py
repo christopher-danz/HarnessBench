@@ -148,3 +148,12 @@ def test_model_of_record_degenerate_and_interaction_terms():
     out = model_of_record(df, baseline="base")
     names = {t["term"] for t in out["gee"]["terms"]}
     assert {"harness[x]", "model[b]", "harness[x] x model[b]"} <= names
+
+
+def test_check_poolable_only_harnesses_may_differ():
+    from hlab.report.build import check_poolable
+
+    base = {"models": ["m"], "suites": [{"own": {}}], "budgets": {"x": 1}, "repeats": 1, "seed": 7, "profile": "p"}
+    assert check_poolable(base, {**base, "harnesses": ["other"], "id": "e2"}) == []
+    assert check_poolable(base, {**base, "seed": 8}) == ["seed"]
+    assert check_poolable(base, {**base, "models": ["n"], "budgets": {"x": 2}}) == ["models", "budgets"]

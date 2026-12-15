@@ -227,11 +227,17 @@ def _report(experiment_id: str) -> None:
 
 
 @app.command()
-def report(experiment_id: str, out: Path | None = typer.Option(None)) -> None:
+def report(
+    experiment_id: str,
+    out: Path | None = typer.Option(None),
+    include: list[str] = typer.Option(
+        [], "--include", help="Pool runs of another experiment with identical model/tasks/budgets/seed"
+    ),
+) -> None:
     """Build the static HTML report for an experiment."""
     from hlab.report.build import build_report
 
-    _echo(f"report: {build_report(experiment_id, out)}")
+    _echo(f"report: {build_report(experiment_id, out, include=include)}")
 
 
 # --------------------------------------------------------------------------- gateway

@@ -487,9 +487,33 @@ def limitations(df: pd.DataFrame, exp: dict, cmp: pd.DataFrame, mor: dict | None
     return out
 
 
-def build_report(experiment_id: str, out: Path | None = None) -> Path:
+POOL_KEYS = ("models", "suites", "budgets", "repeats", "seed", "profile")
+
+
+def check_poolable(main: dict, other: dict) -> list[str]:
+    """Experiments can share one report only if they differ in harnesses alone (DECISIONS D32)."""
+    return [k for k in POOL_KEYS if main.get(k) != other.get(k)]
+
+
+def pooled_frame(experiment_id: str, include: list[str]) -> tuple[pd.DataFrame, list[str]]:
+    main = read_json(runs_dir() / experiment_id / "experiment.json")["experiment"]
+    frames = [runs_frame(experiment_id)]
+    for other_id in include:
+        other = read_json(runs_dir() / other_id / "experiment.json")["experiment"]
+        diff = check_poolable(main, other)
+        if diff:
+            raise RuntimeError(f"cannot pool {other_id} into {experiment_id}: differs in {diff}")
+        overlap = set(frames[0].harness) & set(runs_frame(other_id).harness)
+        if overlap:
+            raise RuntimeError(f"cannot pool {other_id}: harnesses {sorted(overlap)} are in both experiments")
+        frames.append(runs_frame(other_id))
+    frames = [f for f in frames if not f.empty]
+    return (pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()), list(include)
+
+
+def build_report(experiment_id: str, out: Path | None = None, include: list[str] | None = None) -> Path:
     exp_dir = runs_dir() / experiment_id
-    df = runs_frame(experiment_id)
+    df, pooled = pooled_frame(experiment_id, include or [])
     if df.empty:
         raise RuntimeError(f"no completed runs for {experiment_id}")
     exp_meta = read_json(exp_dir / "experiment.json")
@@ -513,6 +537,7 @@ def build_report(experiment_id: str, out: Path | None = None) -> Path:
     env = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=select_autoescape(["html"]))
     html = env.get_template("report.html.j2").render(
         exp=exp,
+        pooled=pooled,
         lock_hash=lock["hash"],
         base=exp_meta["base_manifest"],
         n_runs=len(df),
@@ -529,7 +554,15 @@ def build_report(experiment_id: str, out: Path | None = None) -> Path:
         baseline=baseline,
         systems=systems,
         drill=drill,
-        limitations=limitations(df, exp, cmp_all, mor),
+        limitations=limitations(df, exp, cmp_all, mor)
+        + (
+            [
+                f"Runs of {', '.join(pooled)} were added after the main experiment (same model, tasks, budgets, "
+                "seed). They ran later, so provider-side conditions (latency, load) may differ."
+            ]
+            if pooled
+            else []
+        ),
         safety=safety_table(df),
         stress_systems=stress_systems,
         stress_rows=stress_rows,
