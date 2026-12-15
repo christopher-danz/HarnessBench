@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import time
 from collections.abc import Callable
@@ -113,12 +114,37 @@ def base_manifest(p: Prepared, gw: gwm.GatewayState) -> dict:
 MAX_SUSPEND_RETRIES = 2
 
 
-def quarantine_run(exp_dir: Path, run_id: str) -> Path | None:
-    """Move an invalid run folder to <exp>/_suspended/ so `is_complete` no longer sees it."""
+class ProviderAccountError(RuntimeError):
+    """The cloud provider refused calls for account reasons (no credit, bad key): stop, do not record."""
+
+
+# upstream statuses that say nothing about the harness: payment required, unauthorized, forbidden
+ACCOUNT_STATUSES = (401, 402, 403)
+
+
+def provider_account_error(run_dir: Path) -> str | None:
+    """Return the provider's message if any model call of the run failed for account reasons."""
+    log = run_dir / "gateway.jsonl"
+    if not log.exists():
+        return None
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if rec.get("event") == "model_call" and rec.get("status") in ACCOUNT_STATUSES:
+            err = (rec.get("response") or {}).get("error") or {}
+            msg = err.get("message") if isinstance(err, dict) else str(err)
+            return f"HTTP {rec['status']}: {(msg or '')[:300]}"
+    return None
+
+
+def quarantine_run(exp_dir: Path, run_id: str, reason: str = "_suspended") -> Path | None:
+    """Move an invalid run folder to <exp>/<reason>/ so `is_complete` no longer sees it."""
     src = exp_dir / run_id
     if not src.exists():
         return None
-    dst = exp_dir / "_suspended" / f"{run_id}-{int(time.time())}"
+    dst = exp_dir / reason / f"{run_id}-{int(time.time())}"
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(src), str(dst))
     return dst
@@ -212,6 +238,14 @@ def _run_experiment(
             if m["termination_reason"] == "host_suspended":
                 log("    -> host suspended again; run left incomplete (hlab resume repeats it)")
                 continue
+            account_error = provider_account_error(p.exp_dir / r.run_id)
+            if account_error:
+                # not a harness result: keep the run aside and stop so later runs are not wasted (D31)
+                quarantine_run(p.exp_dir, r.run_id, reason="_account_error")
+                raise ProviderAccountError(
+                    f"provider refused calls for account reasons ({account_error}). Fix the account "
+                    f"(credits / key), then `hlab resume {p.exp.id}`; this run will be repeated."
+                )
             db.append_run(db_path, m)
             if m["termination_reason"] in ("timeout", "budget_tokens", "budget_steps", "crash"):
                 # make sure no orphaned generation keeps the GPU busy for the next run
