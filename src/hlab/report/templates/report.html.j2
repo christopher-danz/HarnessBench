@@ -29,6 +29,8 @@
 </head>
 <body>
 <h1>{{ exp.id }}</h1>
+{% if pooled %}<p class="muted">Also includes the runs of {{ pooled|join(", ") }}: same model, tasks, budgets and seed,
+  run afterwards with additional harnesses (see limitations).</p>{% endif %}
 <div class="muted">HarnessLab experiment report · profile <b>{{ base.profile }}</b> ·
   lock hash <span class="mono">{{ lock_hash[:16] }}</span> · HarnessLab <span class="mono">{{ base.hlab_git_sha[:16] }}</span></div>
 <nav style="margin-top:12px">

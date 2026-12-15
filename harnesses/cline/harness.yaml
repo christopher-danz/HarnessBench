@@ -1,0 +1,27 @@
+name: cline
+display_name: Cline (CLI)
+version: "3.0.76"
+source: npm:cline
+api: openai
+headless: true
+invocation:
+  # verified with `cline --help` / `cline auth --help` of 3.0.76: a positional prompt runs one task in yolo
+  # mode and exits; --json = NDJSON events; custom endpoint = provider `openai-compatible` with a base URL.
+  # No step-limit flag: the gateway's call budget enforces it.
+  cmd: >
+    cline auth -p openai-compatible -k "$HLAB_KEY" -m {model_alias} -b {gateway_url} > /dev/null
+    && cline -P openai-compatible -m {model_alias} --json -c {workspace} "$(cat {instruction_file})"
+env:
+  HLAB_KEY: "{gateway_key}"
+  CLINE_TRUST_WORKSPACE: "1"
+  DO_NOT_TRACK: "1"
+  CLINE_TELEMETRY_DISABLED: "1"
+capabilities:
+  native_tool_calling: true
+  asks_user_questions: false
+  max_context_setting: null
+defaults:
+  temperature: null
+notes: >
+  The Cline CLI is the headless front end of the Cline SDK (@cline/sdk). Telemetry is off via env vars and
+  global-settings.json (written by adapter.py).

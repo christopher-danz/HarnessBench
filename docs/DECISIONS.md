@@ -230,3 +230,12 @@ account had no purchased credit, and the key's $25 limit is only a spending cap.
 with 401/402/403 says nothing about the harness. Such a run is now moved to `<exp>/_account_error/`, and the
 experiment stops with a clear message. `hlab resume` repeats the run after the account is fixed. Without
 this, every remaining run would have been recorded as a harness crash.
+
+## D32: Cline added after the cloud comparison started
+The owner asked for Cline while `exp-oss-cloud-v1` was running. That experiment is locked by hash, and adding a
+harness would invalidate it. A second experiment, `exp-oss-cloud-cline-v1`, runs the Cline CLI 3.0.76 (the
+headless front end of the Cline SDK) with the identical model, task suites, budgets, seed and profile. It
+starts automatically after the main run, because both share the gateway. `hlab report <main> --include
+<other>` pools experiments only if they differ in harnesses alone (`check_poolable`) and no harness appears
+in both. The report names the pooled experiments and adds a limitation: the added runs ran later, so
+provider conditions may differ.
