@@ -223,3 +223,10 @@ Bedrock rejects tools whose parameter schema is missing or null, which OpenAI's 
 sends three such tools. The gateway now replaces a missing schema with the equivalent
 `{"type": "object", "properties": {}}` for chat, Anthropic and Responses requests. The meaning for the
 model is unchanged. The logged request records how many tools were fixed (`_hlab_tool_schemas_fixed`).
+
+## D31: Provider account errors stop the experiment
+The first cloud run hit HTTP 402 ("would exceed your available credits") after about $0.13. The OpenRouter
+account had no purchased credit, and the key's $25 limit is only a spending cap. A run whose model calls fail
+with 401/402/403 says nothing about the harness. Such a run is now moved to `<exp>/_account_error/`, and the
+experiment stops with a clear message. `hlab resume` repeats the run after the account is fixed. Without
+this, every remaining run would have been recorded as a harness crash.

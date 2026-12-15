@@ -29,3 +29,20 @@ def test_quarantine_makes_run_incomplete(tmp_path):
     assert not is_complete(run)
     assert quarantine_run(tmp_path, "missing") is None
     assert time.time() > 0
+
+
+def test_provider_account_error_detected(tmp_path):
+    import json
+
+    from hlab.orchestrator.experiment import provider_account_error
+
+    run = tmp_path / "r"
+    run.mkdir()
+    assert provider_account_error(run) is None
+    ok = {"event": "model_call", "status": 200, "response": {}}
+    bad = {"event": "model_call", "status": 402, "response": {"error": {"message": "exceed your available credits"}}}
+    (run / "gateway.jsonl").write_text(json.dumps(ok) + "\n" + json.dumps({"event": "budget_block"}) + "\n")
+    assert provider_account_error(run) is None
+    (run / "gateway.jsonl").write_text(json.dumps(ok) + "\n" + json.dumps(bad) + "\n")
+    assert provider_account_error(run).startswith("HTTP 402: exceed your available credits")
+    assert quarantine_run(tmp_path, "r", reason="_account_error").parent.name == "_account_error"
