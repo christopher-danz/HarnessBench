@@ -1,0 +1,24 @@
+name: qwen-code
+display_name: Qwen Code
+version: "0.30.0"
+source: npm:@qwen-code/qwen-code
+api: openai
+headless: true
+invocation:
+  # verified with `qwen --help` of 0.30.0: positional prompt = headless, --approval-mode yolo, -o stream-json,
+  # --auth-type openai with --openai-base-url / --openai-api-key
+  cmd: >
+    qwen --auth-type openai --openai-base-url {gateway_url} --openai-api-key "$HLAB_KEY"
+         -m {model_alias} --approval-mode yolo -o stream-json
+         --max-session-turns {max_steps}
+         "$(cat {instruction_file})"
+env:
+  HLAB_KEY: "{gateway_key}"
+capabilities:
+  native_tool_calling: true
+  asks_user_questions: false
+  max_context_setting: "settings.json model.contextWindowSize (not set; gateway enforces budgets)"
+defaults:
+  temperature: null
+notes: >
+  Fork of Gemini CLI by the Qwen team. Settings (telemetry off, no update check) are written by adapter.py.

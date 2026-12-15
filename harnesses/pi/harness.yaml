@@ -1,0 +1,26 @@
+name: pi
+display_name: Pi
+version: "1.10.0"
+source: npm:@earendil-works/pi-coding-agent
+api: openai
+headless: true
+invocation:
+  # verified with `pi --help` of 1.10.0: -p non-interactive, --mode json events, --offline = no startup network
+  # operations, --no-session = ephemeral. No step-limit flag: the gateway's call budget enforces it.
+  cmd: >
+    cd {workspace} && pi -p --mode json --offline --no-session
+                         --model hlab/{model_alias}
+                         "$(cat {instruction_file})"
+env:
+  HLAB_KEY: "{gateway_key}"
+  PI_CODING_AGENT_DIR: "/home/agent/.pi/agent"
+  PI_OFFLINE: "1"
+capabilities:
+  native_tool_calling: true
+  asks_user_questions: false
+  max_context_setting: "models.json contextWindow"
+defaults:
+  temperature: null
+notes: >
+  Minimal harness (read, bash, edit, write tools). The gateway is a custom provider in models.json, written by
+  adapter.py. The image uses official Node 22.21.1 binaries (Pi needs Node >= 22.19; Debian ships 20).
