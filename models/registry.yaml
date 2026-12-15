@@ -44,6 +44,21 @@ models:
     cloud: true                         # blocked unless --allow-cloud and cloud: true in the experiment
     context: 200000
     profiles: [legion-8gb, workstation-48gb]
+  qwen3-coder-30b-or:
+    family: qwen3-coder
+    params_b: 30                        # MoE, ~3B active
+    backend: cloud
+    provider: openrouter
+    model_id: qwen/qwen3-coder-30b-a3b-instruct
+    cloud: true                         # blocked unless --allow-cloud and cloud: true in the experiment
+    context: 262144
+    profiles: [legion-8gb, workstation-48gb]
+    litellm_params:
+      extra_body:
+        provider:
+          order: [amazon-bedrock]       # pinned upstream (DECISIONS D25, D30)
+          allow_fallbacks: false
+          data_collection: deny
   # OpenRouter example (uncomment and adapt). The upstream provider must be pinned and fallbacks off,
   # otherwise the gateway refuses to start (DECISIONS D25). Needs OPENROUTER_API_KEY in .env.
   # sonnet-or:

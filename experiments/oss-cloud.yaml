@@ -1,0 +1,24 @@
+# Open-source harness comparison on one cloud model via OpenRouter (DECISIONS D30). Run with --allow-cloud.
+# Same harnesses, tasks and budgets as oss-compare.yaml (D27); one repeat.
+id: exp-oss-cloud-v1
+profile: legion-8gb
+seed: 20261215
+harnesses: [baseline-react, mini-swe-agent, aider, opencode, goose, openhands, codex, qwen-code, pi, freehand]
+models: [qwen3-coder-30b-or]
+cloud: true
+suites:
+  - own: {}
+  - stress: {}
+repeats: 1
+warmup: false
+budgets:
+  wall_clock_seconds: 600
+  max_total_tokens: 150000
+  max_model_calls: 40
+  max_steps: 40
+  max_output_tokens_per_call: 4096
+analysis:
+  primary_metric: success
+  comparisons: lift_over_baseline
+  alpha: 0.05
+  correction: holm

@@ -209,3 +209,17 @@ ended up recorded as a crash. Fix: `hlab run`/`resume` ask Windows to stay awake
 power button) cannot be prevented. It is detected as a wall-clock gap far beyond the 2 s poll interval.
 The run is then marked `host_suspended`, moved to `<exp>/_suspended/` (kept for inspection, never analysed)
 and repeated, up to 2 retries. A failing gateway status poll no longer ends a run.
+
+## D30: Cloud comparison via OpenRouter; empty tool schemas normalised
+The owner moved the harness comparison from the local GPU to OpenRouter. The model is
+`qwen/qwen3-coder-30b-a3b-instruct` (alias `qwen3-coder-30b-or`), pinned to Amazon Bedrock with
+`allow_fallbacks: false` and `data_collection: deny`. Bedrock was chosen over the cheaper SiliconFlow (fp8)
+because AWS does not retain prompts and the private own suite is sent. OpenRouter's generation API
+confirmed that Bedrock served the calls. `experiments/oss-cloud.yaml` uses the same harnesses, tasks and
+budgets as the local comparison. The 15 local runs of `exp-oss-compare-v1` are kept but not pooled with
+cloud results.
+
+Bedrock rejects tools whose parameter schema is missing or null, which OpenAI's format allows. Qwen Code
+sends three such tools. The gateway now replaces a missing schema with the equivalent
+`{"type": "object", "properties": {}}` for chat, Anthropic and Responses requests. The meaning for the
+model is unchanged. The logged request records how many tools were fixed (`_hlab_tool_schemas_fixed`).

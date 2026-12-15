@@ -111,6 +111,33 @@ def _apply_output_cap(body: dict, cap: int, path: str, anthropic: bool) -> None:
             body["_hlab_output_cap"] = "clamped"
 
 
+EMPTY_SCHEMA = {"type": "object", "properties": {}}
+
+
+def _normalize_tool_schemas(body: dict, anthropic: bool) -> int:
+    """Give tools without a parameter schema the equivalent empty object schema.
+
+    OpenAI's format allows a missing/null `parameters`; some upstreams (Amazon Bedrock) reject it. Same
+    meaning for the model, so this changes no harness behaviour (DECISIONS D30). Returns tools changed.
+    """
+    fixed = 0
+    for t in body.get("tools") or []:
+        if not isinstance(t, dict):
+            continue
+        if anthropic:
+            holder, key = t, "input_schema"
+        elif isinstance(t.get("function"), dict):  # chat completions
+            holder, key = t["function"], "parameters"
+        elif t.get("type") == "function":  # responses API
+            holder, key = t, "parameters"
+        else:
+            continue
+        if not holder.get(key):
+            holder[key] = dict(EMPTY_SCHEMA)
+            fixed += 1
+    return fixed
+
+
 # --------------------------------------------------------------------------- admin
 def _admin_ok(request: Request) -> bool:
     return request.headers.get("x-hlab-admin") == ADMIN_TOKEN
@@ -232,10 +259,13 @@ async def proxy(request: Request) -> Response:
             _apply_output_cap(body, int(cap), path, anthropic)
         if body.get("stream") and not anthropic and path.rstrip("/").endswith("chat/completions"):
             body.setdefault("stream_options", {})["include_usage"] = True
+        schemas_fixed = _normalize_tool_schemas(body, anthropic)
         cap_flag = body.pop("_hlab_output_cap", None)
         raw = json.dumps(body).encode()
         if cap_flag:
             body["_hlab_output_cap"] = cap_flag
+        if schemas_fixed:
+            body["_hlab_tool_schemas_fixed"] = schemas_fixed
 
     # budgets + fault injection only apply to model calls of registered runs
     if is_model_call and st is not None:

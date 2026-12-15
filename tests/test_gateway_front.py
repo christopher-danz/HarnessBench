@@ -115,3 +115,24 @@ def test_output_cap_set_and_clamped(front):
     assert seen[-1]["body"]["max_tokens"] == 512
     recs = [json.loads(x) for x in (logdir / "r1.jsonl").read_text().splitlines()]
     assert [r["request"].get("_hlab_output_cap") for r in recs] == ["set", "clamped", None, "clamped"]
+
+
+def test_empty_tool_schemas_get_object_schema(front):
+    mod, c, seen, _logdir = front
+    _register(c, budgets={"max_model_calls": 10})
+    h = {"authorization": "Bearer hlabrun-r1"}
+    tools = [
+        {"type": "function", "function": {"name": "a", "parameters": None}},
+        {"type": "function", "function": {"name": "b"}},
+        {"type": "function", "function": {"name": "c", "parameters": {"type": "object", "properties": {"x": {}}}}},
+    ]
+    c.post("/v1/chat/completions", json={"model": "m1", "messages": [], "tools": tools}, headers=h)
+    sent = seen[-1]["body"]
+    assert [t["function"]["parameters"] for t in sent["tools"][:2]] == [mod.EMPTY_SCHEMA, mod.EMPTY_SCHEMA]
+    assert sent["tools"][2]["function"]["parameters"]["properties"] == {"x": {}}
+    assert "_hlab_tool_schemas_fixed" not in sent
+    anth = {"tools": [{"name": "t", "input_schema": {}}]}
+    assert mod._normalize_tool_schemas(anth, anthropic=True) == 1
+    assert anth["tools"][0]["input_schema"] == mod.EMPTY_SCHEMA
+    resp = {"tools": [{"type": "function", "name": "r"}, {"type": "web_search"}]}
+    assert mod._normalize_tool_schemas(resp, anthropic=False) == 1
