@@ -56,6 +56,6 @@ Phases 0 and 1 are done; Phase 2 (own suite, stress tests, safety metrics, GLMM/
 OpenHands / Codex / Claude Code adapters, pilot) is in progress. See the phase checklist in SPEC.md §13.
 
 Harnesses: baseline-react, mini-swe-agent, Aider, opencode, Goose, OpenHands (CLI), Codex CLI, Qwen Code, Pi,
-FreeHand, Claude Code. `experiments/oss-compare.yaml` compares the open-source ones on a local model.
+FreeHand, Cline, Lumo Code, Claude Code. `experiments/oss-compare.yaml` compares the open-source ones on a local model.
 
 Docs: [Adding a harness](docs/ADDING_A_HARNESS.md) · [Adding tasks](docs/ADDING_TASKS.md)
