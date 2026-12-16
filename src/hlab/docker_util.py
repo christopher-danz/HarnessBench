@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import shlex
 import tarfile
 import threading
 import time
@@ -72,6 +73,19 @@ def tar_dir(src: Path, arcroot: str = ".", uid: int = AGENT_UID) -> bytes:
 
         tar.add(str(src), arcname=arcroot, filter=_filter)
     return buf.getvalue()
+
+
+def mkdir_script(dest: str, uid: int = AGENT_UID) -> str:
+    """Shell that creates ``dest`` and gives the agent every folder it created, not only the last one.
+
+    ``mkdir -p`` alone leaves new parents (e.g. ``~/.cline`` for ``~/.cline/data/settings``) owned by root,
+    so a harness cannot create siblings in them.
+    """
+    q = shlex.quote(dest)
+    return (
+        f'p={q}; top=""; while [ ! -e "$p" ]; do top="$p"; p=$(dirname "$p"); done; '
+        f'mkdir -p {q} && {{ [ -z "$top" ] || chown -R {uid}:{uid} "$top"; }} && chown {uid}:{uid} {q}'
+    )
 
 
 def tar_files(files: dict[str, bytes | str], uid: int = AGENT_UID) -> bytes:
@@ -179,7 +193,7 @@ class ContainerSession:
 
     # -- files -----------------------------------------------------------------
     def _mkdir(self, dest: str) -> None:
-        self.exec_simple(["sh", "-c", f"mkdir -p '{dest}' && chown {AGENT_UID}:{AGENT_UID} '{dest}'"], user="root")
+        self.exec_simple(["sh", "-c", mkdir_script(dest)], user="root")
 
     def put_dir(self, src: Path, dest: str) -> None:
         self._mkdir(dest)

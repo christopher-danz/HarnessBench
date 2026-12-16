@@ -315,3 +315,13 @@ def test_harness_commands_use_known_placeholders():
         assert not re.search(r"\{[a-z_]+\}", cmd), (n, cmd)
     lumo = render(load_adapter("lumo-code").manifest.invocation.cmd, {k: k.upper() for k in keys})
     assert "--base-url GATEWAY_URL" in lumo and "--mode yolo" in lumo and "--no-sync" in lumo
+
+
+def test_mkdir_script_chowns_created_parents():
+    from hlab.docker_util import mkdir_script
+
+    s = mkdir_script("/home/agent/.cline/data/settings")
+    # walks up to the first existing folder and hands the topmost new one (recursively) to the agent
+    assert "while [ ! -e \"$p\" ]" in s and 'chown -R 1000:1000 "$top"' in s
+    assert s.endswith("chown 1000:1000 /home/agent/.cline/data/settings")
+    assert "'/tmp/a b'" in mkdir_script("/tmp/a b")  # quoted
