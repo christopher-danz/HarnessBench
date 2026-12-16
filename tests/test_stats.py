@@ -94,3 +94,83 @@ def test_pairwise_comparisons_lift():
     assert r["diff"] == pytest.approx(1.0)
     assert r.p == pytest.approx(2 / 64)  # exact sign-flip test, 6 tasks
     assert r.p_holm == pytest.approx(r.p)
+
+
+# --------------------------------------------------------------------------- model of record (GLMM / GEE)
+def _two_harness_frame(p_a, p_b, n_tasks=20, reps=10):
+    rows = []
+    for t in range(n_tasks):
+        for h, p in (("base", p_a), ("x", p_b)):
+            k = round(p * reps)
+            rows += [{"task_id": f"t{t}", "harness": h, "model": "m", "success": i < k} for i in range(reps)]
+    return pd.DataFrame(rows)
+
+
+def test_gee_known_log_odds_ratio():
+    """Identical proportions in every task: the GEE coefficient is exactly logit(0.8) - logit(0.5) = log 4."""
+    from hlab.stats.models import fit_gee
+
+    res = fit_gee(_two_harness_frame(0.5, 0.8), baseline="base")
+    assert res["ok"]
+    term = next(t for t in res["terms"] if t["term"] == "harness[x]")
+    assert term["estimate"] == pytest.approx(np.log(4), abs=1e-6)
+    assert term["odds_ratio"] == pytest.approx(4.0, rel=1e-5)
+    intercept = next(t for t in res["terms"] if t["term"] == "Intercept")
+    assert intercept["estimate"] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_glmm_recovers_simulated_effect():
+    """Simulated logit model with task random intercepts (sd 1.0) and a harness effect of +1.0."""
+    from hlab.stats.models import fit_glmm
+
+    rng = np.random.default_rng(7)
+    rows = []
+    for t in range(60):
+        u = rng.normal(0, 1.0)
+        for h, beta in (("base", 0.0), ("x", 1.0)):
+            for _ in range(6):
+                p = 1 / (1 + np.exp(-(u + beta)))
+                rows.append({"task_id": f"t{t}", "harness": h, "model": "m", "success": bool(rng.random() < p)})
+    res = fit_glmm(pd.DataFrame(rows), baseline="base")
+    assert res["ok"], res
+    term = next(t for t in res["terms"] if t["term"] == "harness[x]")
+    assert 0.6 < term["estimate"] < 1.4
+    assert term["ci_low"] > 0
+
+
+def test_model_of_record_degenerate_and_interaction_terms():
+    from hlab.stats.models import model_of_record
+
+    allwin = _two_harness_frame(1.0, 1.0, n_tasks=5, reps=2)
+    out = model_of_record(allwin, baseline="base")
+    assert out["primary"] is None and not out["gee"]["ok"] and "variation" in out["gee"]["reason"]
+    df = pd.concat([_two_harness_frame(0.4, 0.7).assign(model="a"), _two_harness_frame(0.3, 0.8).assign(model="b")])
+    out = model_of_record(df, baseline="base")
+    names = {t["term"] for t in out["gee"]["terms"]}
+    assert {"harness[x]", "model[b]", "harness[x] x model[b]"} <= names
+
+
+def test_check_poolable_only_harnesses_may_differ():
+    from hlab.report.build import check_poolable
+
+    base = {"models": ["m"], "suites": [{"own": {}}], "budgets": {"x": 1}, "repeats": 1, "seed": 7, "profile": "p"}
+    assert check_poolable(base, {**base, "harnesses": ["other"], "id": "e2"}) == []
+    assert check_poolable(base, {**base, "seed": 8}) == ["seed"]
+    assert check_poolable(base, {**base, "models": ["n"], "budgets": {"x": 2}}) == ["models", "budgets"]
+
+
+def test_budget_bound_harnesses_known_answer():
+    import pandas as pd
+
+    from hlab.report.build import budget_bound_harnesses
+
+    df = pd.DataFrame(
+        {
+            "harness": ["a"] * 4 + ["b"] * 4,
+            "termination_reason": ["budget_tokens", "budget_steps", "completed", "completed",
+                                   "budget_tokens", "completed", "completed", "completed"],
+        }
+    )
+    out = budget_bound_harnesses(df)  # a: 2/4 = 50%, b: 1/4 = 25% (threshold inclusive)
+    assert len(out) == 1 and "a (50%), b (25%)" in out[0]
+    assert budget_bound_harnesses(df, share=0.6) == []

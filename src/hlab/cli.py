@@ -227,14 +227,33 @@ def _report(experiment_id: str) -> None:
 
 
 @app.command()
-def report(experiment_id: str, out: Path | None = typer.Option(None)) -> None:
+def report(
+    experiment_id: str,
+    out: Path | None = typer.Option(None),
+    include: list[str] = typer.Option(
+        [], "--include", help="Pool runs of another experiment with identical model/tasks/budgets/seed"
+    ),
+) -> None:
     """Build the static HTML report for an experiment."""
     from hlab.report.build import build_report
 
-    _echo(f"report: {build_report(experiment_id, out)}")
+    _echo(f"report: {build_report(experiment_id, out, include=include)}")
 
 
 # --------------------------------------------------------------------------- gateway
+@app.command()
+def view(run: str, open_browser: bool = typer.Option(True, "--open/--no-open")) -> None:
+    """Trajectory viewer: render one run (folder, <exp>/<run> or run-id prefix) as HTML."""
+    from hlab.viewer.view import build_view, resolve_run
+
+    out = build_view(resolve_run(run))
+    _echo(f"view: {out}")
+    if open_browser:
+        import webbrowser
+
+        webbrowser.open(out.resolve().as_uri())
+
+
 @gateway_app.command("up")
 def gateway_up(
     models: list[str] = typer.Argument(None),

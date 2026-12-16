@@ -1,0 +1,12 @@
+# Re-check of Qwen Code after the gateway tool-schema fix (DECISIONS D30).
+id: exp-cloud-smoke-qwen-v1
+profile: legion-8gb
+seed: 20261215
+harnesses: [qwen-code]
+models: [qwen3-coder-30b-or]
+cloud: true
+suites:
+  - toy: { tests: [fix-add-001, fizzbuzz-001] }
+repeats: 1
+warmup: false
+budgets: { wall_clock_seconds: 300, max_total_tokens: 60000, max_model_calls: 20, max_steps: 20 }

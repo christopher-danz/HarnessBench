@@ -1,0 +1,1 @@
+I assumed a 10% discount on orders above 100, since the size of the discount was not specified.

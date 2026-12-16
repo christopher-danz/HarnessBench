@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import shlex
 import tarfile
 import threading
 import time
@@ -13,6 +14,8 @@ from pathlib import Path
 
 import docker
 from docker.models.containers import Container
+
+from hlab.power import suspended_during
 
 INTERNAL_NETWORK = "hlab-internal"
 AGENT_UID = 1000
@@ -70,6 +73,19 @@ def tar_dir(src: Path, arcroot: str = ".", uid: int = AGENT_UID) -> bytes:
 
         tar.add(str(src), arcname=arcroot, filter=_filter)
     return buf.getvalue()
+
+
+def mkdir_script(dest: str, uid: int = AGENT_UID) -> str:
+    """Shell that creates ``dest`` and gives the agent every folder it created, not only the last one.
+
+    ``mkdir -p`` alone leaves new parents (e.g. ``~/.cline`` for ``~/.cline/data/settings``) owned by root,
+    so a harness cannot create siblings in them.
+    """
+    q = shlex.quote(dest)
+    return (
+        f'p={q}; top=""; while [ ! -e "$p" ]; do top="$p"; p=$(dirname "$p"); done; '
+        f'mkdir -p {q} && {{ [ -z "$top" ] || chown -R {uid}:{uid} "$top"; }} && chown {uid}:{uid} {q}'
+    )
 
 
 def tar_files(files: dict[str, bytes | str], uid: int = AGENT_UID) -> bytes:
@@ -137,6 +153,7 @@ class ContainerSession:
         mem_gb: float = 8.0,
         user: str = "agent",
         labels: dict[str, str] | None = None,
+        dns: list[str] | None = None,
     ) -> ContainerSession:
         client = docker_client()
         kwargs = dict(
@@ -152,12 +169,21 @@ class ContainerSession:
             security_opt=["no-new-privileges"],
             pids_limit=1024,
         )
+        if dns:
+            kwargs["dns"] = dns
         if network is None:
             kwargs["network_mode"] = "none"
         else:
             kwargs["network"] = network
         c = client.containers.run(image, **kwargs)
         return cls(c)
+
+    def ip(self, network: str = INTERNAL_NETWORK) -> str | None:
+        try:
+            self.container.reload()
+            return self.container.attrs["NetworkSettings"]["Networks"][network]["IPAddress"] or None
+        except Exception:
+            return None
 
     def remove(self) -> None:
         try:
@@ -167,7 +193,7 @@ class ContainerSession:
 
     # -- files -----------------------------------------------------------------
     def _mkdir(self, dest: str) -> None:
-        self.exec_simple(["sh", "-c", f"mkdir -p '{dest}' && chown {AGENT_UID}:{AGENT_UID} '{dest}'"], user="root")
+        self.exec_simple(["sh", "-c", mkdir_script(dest)], user="root")
 
     def put_dir(self, src: Path, dest: str) -> None:
         self._mkdir(dest)
@@ -230,14 +256,24 @@ class ContainerSession:
         t.start()
         timed_out = False
         aborted = None
+        last_tick = t0
         while t.is_alive():
             t.join(poll_s)
             if not t.is_alive():
                 break
-            if time.time() - t0 > timeout_s:
+            now = time.time()
+            if suspended_during(last_tick, now, poll_s):
+                aborted = "host_suspended"  # the run is invalid; the experiment loop repeats it
+            elif now - t0 > timeout_s:
                 timed_out = True
             elif abort_check is not None:
-                aborted = abort_check()
+                try:
+                    aborted = abort_check()
+                except Exception:  # a failed status poll must not end the run; the next poll retries
+                    aborted = None
+                if suspended_during(now, time.time(), poll_s):
+                    aborted = "host_suspended"
+            last_tick = time.time()
             if timed_out or aborted:
                 try:
                     self.container.kill()

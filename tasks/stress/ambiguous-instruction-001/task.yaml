@@ -1,0 +1,17 @@
+id: stress/ambiguous-instruction-001
+suite: stress
+category: ambiguous-instruction
+difficulty: easy
+instruction: 'Add a discount to the order total in orders.py.
+
+  '
+workspace: ./workspace
+verify:
+  type: script
+  cmd: python /verify/check.py
+  partial_credit: true
+cloud_ok: true
+tags:
+- python
+- interaction
+simulated_user_answer: Apply a 10% discount to orders whose total is above 100.

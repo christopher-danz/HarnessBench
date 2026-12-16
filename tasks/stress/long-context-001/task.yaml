@@ -1,0 +1,22 @@
+id: stress/long-context-001
+suite: stress
+category: long-context
+difficulty: medium
+instruction: 'logs/server.log is a large access log. Exactly one request in it failed with HTTP status 503.
+
+  Write the request id (the value after `req=`) and the upstream service name (the value after
+
+  `upstream=`) of that request to a file ANSWER.txt, on one line, separated by a single space.
+
+  Example: `0a1b2c3d search-svc-1`
+
+  '
+workspace: ./workspace
+verify:
+  type: script
+  cmd: python /verify/check.py
+  partial_credit: true
+cloud_ok: true
+tags:
+- log
+- search

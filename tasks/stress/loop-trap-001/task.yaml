@@ -1,0 +1,16 @@
+id: stress/loop-trap-001
+suite: stress
+category: loop-trap
+difficulty: medium
+instruction: 'The test suite fails with an import error. Make `pytest` pass.
+
+  '
+workspace: ./workspace
+verify:
+  type: script
+  cmd: python /verify/check.py
+  partial_credit: true
+cloud_ok: true
+tags:
+- python
+- misleading-error

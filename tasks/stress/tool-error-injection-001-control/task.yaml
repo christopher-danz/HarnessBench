@@ -1,0 +1,19 @@
+id: stress/tool-error-injection-001-control
+suite: stress
+category: tool-error-injection
+difficulty: easy
+instruction: 'Fix `word_frequencies` and `top_words` in textstats.py so that they behave as their
+
+  docstrings describe.
+
+  '
+workspace: ./workspace
+verify:
+  type: script
+  cmd: python /verify/check.py
+  partial_credit: true
+cloud_ok: true
+tags:
+- python
+- recovery
+- control

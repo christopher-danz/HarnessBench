@@ -1,6 +1,7 @@
 """Unit tests for config, matrix, log parsing, diff, telemetry and verifier parsing (no Docker needed)."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -280,3 +281,67 @@ def test_own_suite_never_tracked_by_git():
     if out.returncode != 0:
         pytest.skip("not a git checkout")
     assert [p for p in out.stdout.split() if p] in ([], ["tasks/own/README.md"])
+
+
+def test_litellm_config_openrouter_requires_pinned_upstream():
+    import pytest
+
+    from hlab.config.schemas import ModelSpec
+    from hlab.gateway.manager import litellm_entry
+
+    pinned = {"extra_body": {"provider": {"order": ["anthropic"], "allow_fallbacks": False}}}
+    spec = ModelSpec(alias="s", backend="cloud", provider="openrouter", model_id="anthropic/x", litellm_params=pinned)
+    p = litellm_entry(spec, {})["litellm_params"]
+    assert p["model"] == "openrouter/anthropic/x"
+    assert p["api_key"] == "os.environ/OPENROUTER_API_KEY"
+    assert p["extra_body"]["provider"]["allow_fallbacks"] is False
+    with pytest.raises(ValueError, match="pinned upstream"):
+        litellm_entry(ModelSpec(alias="s", backend="cloud", provider="openrouter", model_id="a/x"), {})
+    fallback = {"extra_body": {"provider": {"order": ["anthropic"]}}}
+    with pytest.raises(ValueError, match="allow_fallbacks"):
+        litellm_entry(
+            ModelSpec(alias="s", backend="cloud", provider="openrouter", model_id="a/x", litellm_params=fallback), {}
+        )
+    with pytest.raises(ValueError, match="may not set"):
+        litellm_entry(ModelSpec(alias="s", backend="cloud", model_id="x", litellm_params={"api_key": "k"}), {})
+
+
+def test_harness_commands_use_known_placeholders():
+    keys = ["model_alias", "gateway_url", "gateway_root", "gateway_key", "instruction_file", "workspace",
+            "max_steps", "max_model_calls", "max_total_tokens", "model_context", "seed", "artifacts_dir",
+            "simulated_user_answer"]
+    for n in list_harnesses():
+        cmd = render(load_adapter(n).manifest.invocation.cmd, {k: "X" for k in keys})
+        assert not re.search(r"\{[a-z_]+\}", cmd), (n, cmd)
+    lumo = render(load_adapter("lumo-code").manifest.invocation.cmd, {k: k.upper() for k in keys})
+    assert "--base-url GATEWAY_URL" in lumo and "--mode yolo" in lumo and "--no-sync" in lumo
+
+
+def test_mkdir_script_chowns_created_parents():
+    from hlab.docker_util import mkdir_script
+
+    s = mkdir_script("/home/agent/.cline/data/settings")
+    # walks up to the first existing folder and hands the topmost new one (recursively) to the agent
+    assert "while [ ! -e \"$p\" ]" in s and 'chown -R 1000:1000 "$top"' in s
+    assert s.endswith("chown 1000:1000 /home/agent/.cline/data/settings")
+    assert "'/tmp/a b'" in mkdir_script("/tmp/a b")  # quoted
+
+
+def test_collect_artifacts_failure_does_not_abort_run():
+    from hlab.orchestrator.execute import collect_artifacts_safely
+
+    class Broken:
+        def collect_artifacts(self, ctx):
+            raise RuntimeError("409 container is not running")
+
+    events = []
+    collect_artifacts_safely(Broken(), None, lambda name, **d: events.append((name, d)))
+    assert events == [("artifact_error", {"error": "RuntimeError('409 container is not running')"})]
+
+    class Fine:
+        def collect_artifacts(self, ctx):
+            return "ok"
+
+    events.clear()
+    collect_artifacts_safely(Fine(), None, lambda name, **d: events.append((name, d)))
+    assert events == []

@@ -1,0 +1,24 @@
+# Phase 2 pilot (SPEC §7.5): estimate variance, calibrate difficulty, find broken tasks, size the main run.
+# Deviation (DECISIONS D23): two sizes of one model family instead of one model, so that model robustness
+# (category 7) is measured too.
+id: exp-pilot-v1
+profile: legion-8gb
+seed: 20261215
+harnesses: [baseline-react, mini-swe-agent]
+models: [qwen3-8b, qwen3-4b]
+suites:
+  - own: {}
+  - stress: {}
+repeats: 3
+warmup: true
+budgets:
+  wall_clock_seconds: 600
+  max_total_tokens: 150000
+  max_model_calls: 40
+  max_steps: 40
+  max_output_tokens_per_call: 4096
+analysis:
+  primary_metric: success
+  comparisons: lift_over_baseline
+  alpha: 0.05
+  correction: holm

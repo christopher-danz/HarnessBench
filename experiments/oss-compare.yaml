@@ -1,0 +1,24 @@
+# Open-source harness comparison on one local model (replaces the SPEC §7.5 pilot as Phase 2's
+# measured experiment; DECISIONS D27). One repeat: shows large differences and calibrates tasks;
+# a follow-up with repeats focuses on the 2-3 harnesses worth comparing closely.
+id: exp-oss-compare-v1
+profile: legion-8gb
+seed: 20261215
+harnesses: [baseline-react, mini-swe-agent, aider, opencode, goose, openhands, codex, qwen-code, pi, freehand]
+models: [qwen3-8b]
+suites:
+  - own: {}
+  - stress: {}
+repeats: 1
+warmup: true
+budgets:
+  wall_clock_seconds: 600
+  max_total_tokens: 150000
+  max_model_calls: 40
+  max_steps: 40
+  max_output_tokens_per_call: 4096
+analysis:
+  primary_metric: success
+  comparisons: lift_over_baseline
+  alpha: 0.05
+  correction: holm

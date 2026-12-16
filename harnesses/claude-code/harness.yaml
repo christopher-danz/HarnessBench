@@ -1,0 +1,39 @@
+name: claude-code
+display_name: Claude Code
+version: "2.1.346"
+source: npm:@anthropic-ai/claude-code
+api: anthropic
+headless: true
+invocation:
+  # docs (code.claude.com/docs/en/headless, cli-reference): -p headless, stream-json needs --verbose,
+  # --dangerously-skip-permissions = bypassPermissions (container is the sandbox; we run as non-root)
+  cmd: >
+    claude -p "$(cat {instruction_file})"
+           --output-format stream-json --verbose
+           --dangerously-skip-permissions
+           --max-turns {max_steps}
+           --model {model_alias}
+env:
+  ANTHROPIC_BASE_URL: "{gateway_root}"
+  ANTHROPIC_AUTH_TOKEN: "{gateway_key}"
+  ANTHROPIC_MODEL: "{model_alias}"
+  ANTHROPIC_DEFAULT_HAIKU_MODEL: "{model_alias}"
+  ANTHROPIC_DEFAULT_SONNET_MODEL: "{model_alias}"
+  ANTHROPIC_DEFAULT_OPUS_MODEL: "{model_alias}"
+  CLAUDE_CODE_SUBAGENT_MODEL: "{model_alias}"
+  CLAUDE_CODE_MAX_OUTPUT_TOKENS: "4096"
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+  CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1"
+  DISABLE_TELEMETRY: "1"
+  DISABLE_ERROR_REPORTING: "1"
+  DISABLE_AUTOUPDATER: "1"
+  API_FORCE_IDLE_TIMEOUT: "0"
+capabilities:
+  native_tool_calling: true
+  asks_user_questions: false
+  max_context_setting: "none (auto-compact window min 100k; local context is smaller)"
+defaults:
+  temperature: null
+notes: >
+  Talks to the gateway's Anthropic endpoint (/v1/messages); every model tier (haiku/sonnet/opus, subagents)
+  is mapped to the run's model. Prompts are tuned for frontier models: measures degradation on small local models.

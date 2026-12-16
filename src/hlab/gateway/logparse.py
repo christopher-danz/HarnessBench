@@ -62,8 +62,47 @@ def _tool_calls_from_stream(text: str, api: str) -> list[tuple[str, str]]:
     return [(n, a) for n, a in (calls[k] for k in sorted(calls))]
 
 
+RESPONSES_TOOL_ITEMS = ("function_call", "custom_tool_call", "local_shell_call")
+
+
+def responses_output(rec: dict) -> list[dict]:
+    """Output items of an OpenAI Responses API call (plain or streamed)."""
+    if not rec.get("response_stream"):
+        return (rec.get("response") or {}).get("output") or []
+    items: list[dict] = []
+    final: list[dict] | None = None
+    for line in rec["response_stream"].splitlines():
+        line = line.strip()
+        if not line.startswith("data:"):
+            continue
+        try:
+            obj = json.loads(line[5:].strip())
+        except json.JSONDecodeError:
+            continue
+        if obj.get("type") == "response.output_item.done" and isinstance(obj.get("item"), dict):
+            items.append(obj["item"])
+        elif obj.get("type") == "response.completed":
+            final = (obj.get("response") or {}).get("output")
+    return final if final else items
+
+
+def _responses_tool_calls(rec: dict) -> list[tuple[str, str]]:
+    out = []
+    for it in responses_output(rec):
+        t = it.get("type")
+        if t == "function_call":
+            out.append((it.get("name") or "", it.get("arguments") or ""))
+        elif t == "custom_tool_call":
+            out.append((it.get("name") or "", json.dumps({"input": it.get("input")})))
+        elif t == "local_shell_call":
+            out.append(("local_shell", json.dumps(it.get("action") or {})))
+    return out
+
+
 def tool_calls_of(rec: dict) -> list[tuple[str, str]]:
     api = rec.get("api", "openai")
+    if api == "responses":
+        return _responses_tool_calls(rec)
     if rec.get("response_stream"):
         return _tool_calls_from_stream(rec["response_stream"], api)
     resp = rec.get("response") or {}
@@ -102,6 +141,23 @@ def _request_chars(req: dict | None) -> tuple[int, int]:
     return total, first_user
 
 
+_OVERFLOW = (
+    "context length",
+    "context window",
+    "context_length",
+    "maximum context",
+    "too many tokens",
+    "prompt is too long",
+)
+
+
+def _is_context_overflow(rec: dict) -> bool:
+    if rec.get("status") == 200:
+        return False
+    blob = json.dumps(rec.get("response") or rec.get("response_text") or rec.get("error") or "").lower()
+    return any(k in blob for k in _OVERFLOW)
+
+
 def parse_gateway_log(path: Path, loop_threshold: int = 3) -> dict:
     recs = read_jsonl(path)
     calls = [r for r in recs if r.get("event") == "model_call"]
@@ -135,6 +191,7 @@ def parse_gateway_log(path: Path, loop_threshold: int = 3) -> dict:
             # system prompt + tool schemas + harness scaffolding (proportional char estimate)
             overhead = round(first_prompt * max(0.0, 1 - user_chars / total_chars))
 
+    prompt_sizes = [(r.get("usage") or {}).get("prompt_tokens") or 0 for r in calls]
     lat = [r.get("latency_s") or 0 for r in calls]
     ttft = [r["ttft_s"] for r in calls if r.get("ttft_s") is not None]
     return {
@@ -153,6 +210,9 @@ def parse_gateway_log(path: Path, loop_threshold: int = 3) -> dict:
         "loop_detected": max_repeat >= loop_threshold,
         "model_latency_s": sum(lat),
         "mean_ttft_s": sum(ttft) / len(ttft) if ttft else None,
+        "max_prompt_tokens": max(prompt_sizes) if prompt_sizes else 0,
+        "context_overflow_errors": sum(1 for r in calls if _is_context_overflow(r)),
+        "prompt_token_sizes": prompt_sizes,  # list: not a metric column
         "budget_blocks": len(budget_blocks),
         "faults_injected": len(faults),
         "cloud_calls": sum(1 for r in calls if r.get("cloud")),

@@ -1,0 +1,28 @@
+name: openhands
+display_name: OpenHands (CLI, headless)
+version: "1.16.0"
+source: pypi:openhands
+api: openai
+headless: true
+invocation:
+  # docs (docs.openhands.dev, cli command-reference): --headless always auto-approves; LLM_* env vars are
+  # only honoured with --override-with-envs; RUNTIME=process = no inner sandbox (the container is the sandbox)
+  cmd: >
+    cd {workspace} && openhands --headless --json --override-with-envs -f {instruction_file}
+env:
+  LLM_MODEL: "openai/{model_alias}"
+  LLM_BASE_URL: "{gateway_url}"
+  LLM_API_KEY: "{gateway_key}"
+  RUNTIME: "process"
+  OPENHANDS_SUPPRESS_BANNER: "1"
+# measured in smoke runs (sinkhole): public-skills git clone (hard-coded load_public_skills=True) and PyPI version check
+background_egress: [github.com, raw.githubusercontent.com, pypi.org]
+capabilities:
+  native_tool_calling: true
+  asks_user_questions: false
+  max_context_setting: null
+defaults:
+  temperature: null
+notes: >
+  The OpenHands CLI is marked "no longer actively maintained" upstream (Agent Canvas replaces it, no headless
+  mode documented there). Pinned to the last CLI release; max iterations are enforced by the gateway call budget.

@@ -1,0 +1,35 @@
+name: goose
+display_name: Goose
+version: "1.63.0"
+source: github:aaif-goose/goose
+api: openai
+headless: true
+invocation:
+  # docs (goose-docs.ai, goose-cli-commands): goose run -i <file>, --with-builtin developer, --max-turns
+  cmd: >
+    goose run --no-session --with-builtin developer
+              --max-turns {max_steps} --output-format stream-json
+              -i {instruction_file}
+env:
+  GOOSE_PROVIDER: "openai"
+  GOOSE_MODEL: "{model_alias}"
+  OPENAI_API_KEY: "{gateway_key}"
+  OPENAI_HOST: "{gateway_root}"
+  OPENAI_BASE_PATH: "v1/chat/completions"
+  GOOSE_CONTEXT_LIMIT: "{model_context}"
+  GOOSE_MODE: "auto"
+  GOOSE_DISABLE_KEYRING: "1"
+  GOOSE_TELEMETRY_ENABLED: "false"
+  GOOSE_DISABLE_SESSION_NAMING: "true"
+  OTEL_SDK_DISABLED: "true"
+  GOOSE_PATH_ROOT: "/home/agent/.goose-hlab"
+# measured in smoke runs (sinkhole): model catalog fetch; no switch
+background_egress: [models.dev]
+capabilities:
+  native_tool_calling: true
+  asks_user_questions: false
+  max_context_setting: "GOOSE_CONTEXT_LIMIT"
+defaults:
+  temperature: null
+notes: >
+  OpenAI provider with a custom host; developer extension (shell + editor) enabled explicitly per run.
