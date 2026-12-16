@@ -325,3 +325,23 @@ def test_mkdir_script_chowns_created_parents():
     assert "while [ ! -e \"$p\" ]" in s and 'chown -R 1000:1000 "$top"' in s
     assert s.endswith("chown 1000:1000 /home/agent/.cline/data/settings")
     assert "'/tmp/a b'" in mkdir_script("/tmp/a b")  # quoted
+
+
+def test_collect_artifacts_failure_does_not_abort_run():
+    from hlab.orchestrator.execute import collect_artifacts_safely
+
+    class Broken:
+        def collect_artifacts(self, ctx):
+            raise RuntimeError("409 container is not running")
+
+    events = []
+    collect_artifacts_safely(Broken(), None, lambda name, **d: events.append((name, d)))
+    assert events == [("artifact_error", {"error": "RuntimeError('409 container is not running')"})]
+
+    class Fine:
+        def collect_artifacts(self, ctx):
+            return "ok"
+
+    events.clear()
+    collect_artifacts_safely(Fine(), None, lambda name, **d: events.append((name, d)))
+    assert events == []

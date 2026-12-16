@@ -258,3 +258,14 @@ creates to the agent (`mkdir_script`). Impact on `exp-oss-cloud-v1` (run before 
 parent (`~/.pi`, root-owned; `~/.pi/agent` was the agent's). Pi works inside `~/.pi/agent`, and none of its 54
 runs logged a permission error there, so its results stand. Cline's two crashed smoke runs are kept outside
 `runs/` (in `.hlab/old-runs/`); the Cline smoke and comparison ran after the fix.
+
+## D35: Artifact collection is best effort; 26 runs re-run
+On a timeout or budget abort the core kills the harness container. Adapters that copy session logs with
+`exec_simple` in `collect_artifacts` (opencode, Cline, Lumo Code) then got a Docker 409 ("container is not
+running"), and the exception skipped the workspace download and verification: those runs scored 0 without
+being checked, while budget-ended runs of the other harnesses were verified (and often got partial scores).
+26 runs were affected (opencode 6, Cline 9, Lumo Code 11), all of them budget-ended. Fix: the core calls
+`collect_artifacts_safely`, which logs an `artifact_error` event and carries on. The 26 runs were moved to
+`<exp>/_artifact_409/` and re-run with `hlab resume` (same specs and seed; they ran later than the rest).
+The report also gained a "budget-bound harnesses" limitation (≥25% of runs ended on a budget) and states
+when all runs used a cloud model.
