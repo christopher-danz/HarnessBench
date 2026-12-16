@@ -9,4 +9,5 @@
 
 Open source under GPL-3.0, but the repo depends on crates from Proton's internal registry, so it cannot be built
 from source yet; the image installs the official release binary.
-To be filled in after the cloud runs: observed background egress.
+Observed egress (54 cloud runs): none by the harness itself. pypi.org attempts in some runs came from the
+agent running `pip install`, so they count as agent egress. No Proton host was contacted.

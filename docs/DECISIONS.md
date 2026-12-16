@@ -250,3 +250,11 @@ provider but `mock` needs a Proton sign-in. 0.6.9 was checked with `--network no
 OpenAI-compatible endpoint without one, so no Proton account or credentials go into the container, and the
 no-internet rule holds. If a later version enforces the sign-in, the harness cannot run in the sandbox.
 It runs with its default prompt and tools (`--harness lumo`), like every other harness.
+
+## D34: put_files folder ownership fixed mid-study
+The first Cline smoke runs crashed: `put_files` created missing parent folders as root and gave only the last
+one to the agent, so Cline could not create `~/.cline/data/sessions`. `_mkdir` now hands every folder it
+creates to the agent (`mkdir_script`). Impact on `exp-oss-cloud-v1` (run before the fix): only Pi had a missing
+parent (`~/.pi`, root-owned; `~/.pi/agent` was the agent's). Pi works inside `~/.pi/agent`, and none of its 54
+runs logged a permission error there, so its results stand. Cline's two crashed smoke runs are kept outside
+`runs/` (in `.hlab/old-runs/`); the Cline smoke and comparison ran after the fix.

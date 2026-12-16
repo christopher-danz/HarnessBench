@@ -17,6 +17,7 @@ invocation:
 env:
   HLAB_KEY: "{gateway_key}"
   LUMO_NO_SYNC: "1"
+background_egress: []  # none observed in 54 cloud runs (pypi.org came from the agent running pip)
 capabilities:
   native_tool_calling: true
   asks_user_questions: false
