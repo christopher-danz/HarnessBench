@@ -269,3 +269,7 @@ being checked, while budget-ended runs of the other harnesses were verified (and
 `<exp>/_artifact_409/` and re-run with `hlab resume` (same specs and seed; they ran later than the rest).
 The report also gained a "budget-bound harnesses" limitation (≥25% of runs ended on a budget) and states
 when all runs used a cloud model.
+The lock hashes each harness folder (minus NOTES.md). The Cline and Lumo Code manifests had since gained a
+`background_egress` line (report-only, read at report time), so for their re-runs the exact locked
+`harness.yaml` files were restored from git, the runs resumed under the original lock hash, and the current
+files put back afterwards.
