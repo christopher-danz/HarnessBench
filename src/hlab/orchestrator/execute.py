@@ -33,6 +33,18 @@ class RunEvents:
         append_jsonl(self.path, {"ts": time.time(), "event": event, **data})
 
 
+def collect_artifacts_safely(adapter: HarnessAdapter, ctx: RunContext, ev) -> None:
+    """Artifacts are best effort: a failure there must not cost the run its workspace and verification.
+
+    After a timeout or budget abort the container is killed, so an adapter that copies files with
+    ``exec_simple`` gets a 409 "container is not running" (DECISIONS D35).
+    """
+    try:
+        adapter.collect_artifacts(ctx)
+    except Exception as e:
+        ev("artifact_error", error=f"{e!r}")
+
+
 def execute_run(
     spec: RunSpec,
     task: LoadedTask,
@@ -155,7 +167,7 @@ def execute_run(
             ev("budget_hit", kind=harness_result.termination_reason)
         for q in sim.log:
             ev("question", **q)
-        adapter.collect_artifacts(ctx)
+        collect_artifacts_safely(adapter, ctx, ev)
 
         final_ws = tmp / "final"
         session.get_dir("/workspace", final_ws)

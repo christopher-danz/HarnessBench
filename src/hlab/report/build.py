@@ -428,6 +428,26 @@ def task_drilldown(df: pd.DataFrame) -> tuple[list[str], list[dict]]:
     return systems, rows
 
 
+BUDGET_BOUND_SHARE = 0.25
+
+
+def budget_bound_harnesses(df: pd.DataFrame, share: float = BUDGET_BOUND_SHARE) -> list[str]:
+    """A limitation for harnesses that often end on a budget: their success partly measures token appetite."""
+    if "termination_reason" not in df.columns or df.empty:
+        return []
+    hit = df.termination_reason.astype(str).str.startswith("budget")
+    rate = hit.groupby(df.harness).mean()
+    bound = rate[rate >= share].sort_values(ascending=False)
+    if bound.empty:
+        return []
+    names = ", ".join(f"{h} ({100 * r:.0f}%)" for h, r in bound.items())
+    return [
+        f"Budget-bound harnesses: {names} of runs ended on a budget (share of runs). Their success rates partly "
+        "reflect per-call prompt size and token use under the fixed budget, not only problem-solving ability; "
+        "budget-ended runs are still verified, so their partial scores count."
+    ]
+
+
 def limitations(df: pd.DataFrame, exp: dict, cmp: pd.DataFrame, mor: dict | None = None) -> list[str]:
     out = []
     n_tasks = df.task_id.nunique()
@@ -458,8 +478,15 @@ def limitations(df: pd.DataFrame, exp: dict, cmp: pd.DataFrame, mor: dict | None
     reps = df.groupby(["harness", "model", "task_id"]).size()
     if reps.min() < 3:
         out.append(f"Fewer than 3 repeats for some cells (min {reps.min()}); run-to-run variance is poorly estimated.")
-    if (_col(df, "cloud_calls").fillna(0) > 0).any():
+    cloud = _col(df, "cloud_calls").fillna(0) > 0
+    if cloud.all():
+        out.append(
+            "All runs used a cloud model through one pinned provider; results describe that serving setup "
+            "(quantisation, sampling defaults), not the model in general."
+        )
+    elif cloud.any():
         out.append("Some runs used a cloud model (upper-bound reference).")
+    out.extend(budget_bound_harnesses(df))
     if mor is not None:
         if mor.get("primary") is None:
             out.append("The model of record (GLMM / GEE) could not be fitted; see the model section for the reason.")

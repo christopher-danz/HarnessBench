@@ -157,3 +157,20 @@ def test_check_poolable_only_harnesses_may_differ():
     assert check_poolable(base, {**base, "harnesses": ["other"], "id": "e2"}) == []
     assert check_poolable(base, {**base, "seed": 8}) == ["seed"]
     assert check_poolable(base, {**base, "models": ["n"], "budgets": {"x": 2}}) == ["models", "budgets"]
+
+
+def test_budget_bound_harnesses_known_answer():
+    import pandas as pd
+
+    from hlab.report.build import budget_bound_harnesses
+
+    df = pd.DataFrame(
+        {
+            "harness": ["a"] * 4 + ["b"] * 4,
+            "termination_reason": ["budget_tokens", "budget_steps", "completed", "completed",
+                                   "budget_tokens", "completed", "completed", "completed"],
+        }
+    )
+    out = budget_bound_harnesses(df)  # a: 2/4 = 50%, b: 1/4 = 25% (threshold inclusive)
+    assert len(out) == 1 and "a (50%), b (25%)" in out[0]
+    assert budget_bound_harnesses(df, share=0.6) == []
