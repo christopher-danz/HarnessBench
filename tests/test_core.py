@@ -1,6 +1,7 @@
 """Unit tests for config, matrix, log parsing, diff, telemetry and verifier parsing (no Docker needed)."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -303,3 +304,14 @@ def test_litellm_config_openrouter_requires_pinned_upstream():
         )
     with pytest.raises(ValueError, match="may not set"):
         litellm_entry(ModelSpec(alias="s", backend="cloud", model_id="x", litellm_params={"api_key": "k"}), {})
+
+
+def test_harness_commands_use_known_placeholders():
+    keys = ["model_alias", "gateway_url", "gateway_root", "gateway_key", "instruction_file", "workspace",
+            "max_steps", "max_model_calls", "max_total_tokens", "model_context", "seed", "artifacts_dir",
+            "simulated_user_answer"]
+    for n in list_harnesses():
+        cmd = render(load_adapter(n).manifest.invocation.cmd, {k: "X" for k in keys})
+        assert not re.search(r"\{[a-z_]+\}", cmd), (n, cmd)
+    lumo = render(load_adapter("lumo-code").manifest.invocation.cmd, {k: k.upper() for k in keys})
+    assert "--base-url GATEWAY_URL" in lumo and "--mode yolo" in lumo and "--no-sync" in lumo

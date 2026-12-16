@@ -239,3 +239,14 @@ starts automatically after the main run, because both share the gateway. `hlab r
 <other>` pools experiments only if they differ in harnesses alone (`check_poolable`) and no harness appears
 in both. The report names the pooled experiments and adds a limitation: the added runs ran later, so
 provider conditions may differ.
+
+## D33: Lumo Code added as a third pooled experiment
+The owner asked for Lumo Code (Proton, GPL-3.0) while `exp-oss-cloud-v1` was running. As with Cline (D32), it
+gets its own experiment, `exp-oss-cloud-lumo-v1`, with the identical model, suites, budgets, seed and profile,
+run after Cline on the shared gateway and pooled into the report with `--include`. Two deviations from the
+other adapters: (1) the repo cannot be built from source yet (internal crates), so the image installs the
+pinned official release binary via the versioned installer, which checks its SHA-256; (2) the docs say every
+provider but `mock` needs a Proton sign-in. 0.6.9 was checked with `--network none` and runs against a custom
+OpenAI-compatible endpoint without one, so no Proton account or credentials go into the container, and the
+no-internet rule holds. If a later version enforces the sign-in, the harness cannot run in the sandbox.
+It runs with its default prompt and tools (`--harness lumo`), like every other harness.

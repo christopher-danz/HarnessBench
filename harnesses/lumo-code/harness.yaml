@@ -1,0 +1,29 @@
+name: lumo-code
+display_name: Lumo Code
+version: "0.6.9"
+source: binary:https://lumo.protondownload.com/code/0.6.9/install.sh
+api: openai
+headless: true
+invocation:
+  # verified with `lumo --help` of 0.6.9: -p runs one prompt without the UI and exits; --output stream-json
+  # = NDJSON events; --provider openai + --base-url = any OpenAI-compatible endpoint (/chat/completions is
+  # appended); --mode yolo = never ask; --no-sync = sessions stay local. No step-limit flag: the gateway's
+  # call budget enforces it. Default harness `lumo` (Lumo's own prompt and tools).
+  cmd: >
+    cd {workspace} && lumo -p "$(cat {instruction_file})" --output stream-json
+                           --provider openai --base-url {gateway_url} --api-key "$HLAB_KEY"
+                           -m {model_alias} --context-window {model_context}
+                           --mode yolo --no-sync < /dev/null
+env:
+  HLAB_KEY: "{gateway_key}"
+  LUMO_NO_SYNC: "1"
+capabilities:
+  native_tool_calling: true
+  asks_user_questions: false
+  max_context_setting: "--context-window"
+defaults:
+  temperature: null
+notes: >
+  Proton's terminal coding agent (GPL-3.0; release binaries only, the repo cannot be built from source yet).
+  The docs say every provider but `mock` needs a Proton sign-in; 0.6.9 nonetheless runs offline against a
+  custom endpoint without one (checked 2026-12-16 with --network none).
