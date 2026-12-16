@@ -2,9 +2,7 @@
 name = "hlab"
 version = "0.1.0"
 description = "HarnessLab: reproducible testbed for comparing agent harnesses x models"
-authors = [
-    { name = "Christopher Danz", email = "115592722+christopher-danz@users.noreply.github.com" }
-]
+authors = [{ name = "Christopher Danz" }]
 requires-python = ">=3.12"
 dependencies = [
     "docker>=7.2.0",
