@@ -16,6 +16,7 @@ env:
   CLINE_TRUST_WORKSPACE: "1"
   DO_NOT_TRACK: "1"
   CLINE_TELEMETRY_DISABLED: "1"
+background_egress: [registry.npmjs.org, data.cline.bot]  # seen on every smoke run (update check, telemetry/flags)
 capabilities:
   native_tool_calling: true
   asks_user_questions: false

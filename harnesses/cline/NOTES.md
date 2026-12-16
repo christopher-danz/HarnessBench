@@ -9,4 +9,6 @@
 
 Telemetry is on by default; disabled via `DO_NOT_TRACK=1`, `CLINE_TELEMETRY_DISABLED=1` and
 `telemetryOptOut` in global-settings.json. The CLI is the headless front end of the Cline SDK (`@cline/sdk`).
-To be filled in after the cloud runs: observed background egress (sign-in / feature-flag calls).
+Observed background egress (cloud smoke, 2 runs): registry.npmjs.org (4 per run, update check) and
+data.cline.bot (3 per run) despite the telemetry opt-outs; both are blocked by the sinkhole and listed as
+`background_egress`.
